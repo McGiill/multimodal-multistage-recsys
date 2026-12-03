@@ -1,0 +1,6 @@
+# Install after the project's normal serving dependencies.
+onnx==1.23.2
+onnxruntime==1.32.0
+skl2onnx==1.20.0
+# skl2onnx 1.20 emits bool attributes rejected by protobuf 7.
+protobuf==6.33.6

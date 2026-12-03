@@ -120,3 +120,38 @@ closet-test:
 	python -m src.closet.run --data-root "$(DATA_ROOT)" --test
 closet-unit:
 	python -m unittest discover -s tests/closet/unit -t . -v
+
+.PHONY: export-onnx bench-onnx bench-onnx-http quantize-onnx bench-onnx-optimizations
+ONNX_MODEL_DIR ?= artifacts/models/stage12-neg32-v20261124-refit
+export-onnx:
+	python -m src.recommendation.onnx.export --model-dir "$(ONNX_MODEL_DIR)"
+bench-onnx:
+	python -m src.recommendation.onnx.benchmark --model-dir "$(ONNX_MODEL_DIR)"
+bench-onnx-http:
+	python -m src.recommendation.onnx.benchmark_http --model-dir "$(ONNX_MODEL_DIR)"
+quantize-onnx:
+	python -m src.recommendation.onnx.quantize --model-dir "$(ONNX_MODEL_DIR)"
+bench-onnx-optimizations:
+	python -m src.recommendation.onnx.benchmark_http --model-dir "$(ONNX_MODEL_DIR)" --optimizations --output artifacts/onnx/optimization_http.json
+
+.PHONY: distill-rec eval-distill bench-distill
+DISTILL_DIR ?= artifacts/distillation/deepfm-small-v1
+distill-rec:
+	python -m src.recommendation.onnx.distill --model-dir "$(ONNX_MODEL_DIR)" --output "$(DISTILL_DIR)"
+eval-distill:
+	python -m src.recommendation.onnx.eval_distill --model-dir "$(ONNX_MODEL_DIR)" --output "$(DISTILL_DIR)"
+bench-distill:
+	python -m src.recommendation.onnx.benchmark_http --model-dir "$(ONNX_MODEL_DIR)" --distilled-dir "$(DISTILL_DIR)" --output "$(DISTILL_DIR)/http_benchmark.json"
+
+.PHONY: distill-suite eval-distill-suite bench-distill-suite
+DISTILL_SUITE_DIR ?= artifacts/distillation/remaining-v1
+distill-suite:
+	python -m src.recommendation.onnx.distill_suite --model-dir "$(ONNX_MODEL_DIR)" --output "$(DISTILL_SUITE_DIR)"
+eval-distill-suite:
+	python -m src.recommendation.onnx.eval_suite --model-dir "$(ONNX_MODEL_DIR)" --output "$(DISTILL_SUITE_DIR)"
+bench-distill-suite:
+	python -m src.recommendation.onnx.bench_suite --model-dir "$(ONNX_MODEL_DIR)" --experiment "$(DISTILL_SUITE_DIR)" --output "$(DISTILL_SUITE_DIR)/http_screen.json"
+
+.PHONY: prepare-onnx-serving
+prepare-onnx-serving:
+	python -m src.recommendation.onnx.serving_data --model-dir "$(ONNX_MODEL_DIR)"

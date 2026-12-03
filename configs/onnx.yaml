@@ -1,0 +1,15 @@
+# Optional inference only; REC_INFERENCE_BACKEND=onnx enables serving.
+threads: 4
+opset: 17
+validation_atol: 0.00001
+request_reuse: true
+catalog_reuse: true
+quantization:
+  per_channel: true
+  reduce_range: false
+  op_types: [MatMul, Gemm, Gather]
+benchmark:
+  seed: 42
+  warmup: 10
+  requests: 100
+  top_n: 50
