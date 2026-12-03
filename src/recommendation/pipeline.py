@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from src.common.config import load_config
 from src.recommendation.preferences.signal import PreferencePolicy, eligible_weights
+from src.recommendation.onnx.request_cache import request_scope
 
 from src.common.schemas import (
     PipelineLatency,
@@ -34,6 +35,7 @@ from src.serving.model_loader import get_recommendation_models
 
 @register("multistage")
 class MultiStageStrategy(RecommendStrategy):
+    @request_scope
     def recommend(self, user_id, top_n, at=None, session_id=None, session_clicks=None,
                   audience=None, session_weight=None, recent_clicks=None, preference_weights=None):
         """session_clicks: 세션 클릭을 직접 넘길 때 (오프라인 평가·시뮬레이터). 없으면 session_id로 Feature Store 조회.
@@ -64,7 +66,8 @@ class MultiStageStrategy(RecommendStrategy):
             recent = list(recent_clicks)
         live = [store.pmap[p] for p in recent if p in store.pmap] if scfg.live_history else []
         n_candidates = models.cfg["candidate"]["n_candidates"]
-        allowed_items = audience_mask(store, audience)
+        allowed_items = (models.allowed_mask(audience) if hasattr(models, "allowed_mask")
+                         else audience_mask(store, audience))
         # Explicit preferences never enter the user's behavior history or session.
         preference_policy = None
         active_preferences = {}
@@ -184,6 +187,10 @@ class MultiStageStrategy(RecommendStrategy):
 
 def _session_model(models, runtime_cfg):
     bundled = Path(models.folder) / "session_encoder.pt" if hasattr(models, "folder") else None
+    if getattr(models, "backend", "torch").startswith("onnx"):
+        from src.recommendation.onnx.runtime import get_session
+        source = bundled if bundled is not None and bundled.exists() else model_path(runtime_cfg)
+        return get_session(str(models.folder), str(source), models.backend)
     if bundled is not None and bundled.exists():
         return get_session_model(str(bundled))
     return get_session_model(str(model_path(runtime_cfg)))

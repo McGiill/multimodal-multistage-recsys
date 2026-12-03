@@ -1,0 +1,26 @@
+# Fixed before inspecting the held-out test results. Teacher and retrieval stay frozen.
+seed: 42
+threads: 4
+train_rows: 500000
+feature_chunk: 25000
+student:
+  embedding_dim: 8
+  dnn_hidden: [64, 32]
+  dropout: 0.0
+training:
+  epochs: 25
+  batch_size: 2048
+  lr: 0.001
+  temperature: 2.0
+  soft_weight: 0.9
+  hard_weight: 0.1
+  logit_mse_weight: 0.1
+  checkpoint_metric: valid_auc
+evaluation:
+  user_sample: 1000
+  top_k: 50
+  max_auc_drop: 0.005
+  max_hit_rate_drop: 0.005
+  max_ndcg_drop: 0.002
+  min_top50_overlap: 0.95
+  min_http_p95_improvement: 0.05

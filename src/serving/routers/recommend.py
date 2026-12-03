@@ -36,7 +36,8 @@ def recommend(
         models = get_recommendation_models()
         service = get_rerank_service(models)
         log = get_event_log()
-        service.reranker.explorer.store = JournalBanditStats(log, models.folder.name)
+        serving_version = getattr(models, "serving_version", models.folder.name)
+        service.reranker.explorer.store = JournalBanditStats(log, serving_version)
         kwargs = {"audience": audience}
         if at is not None:
             kwargs["at"] = at
@@ -59,7 +60,7 @@ def recommend(
             result.pipeline_latency.total_ms += preference_ms
         arms = service.exploration_arms_of(result.recommendations)
         result.recommendation_id = uuid4().hex
-        result.model_version = models.folder.name
+        result.model_version = serving_version
         log.register_recommendation(
             result.recommendation_id, user_id, session_id,
             [item.model_dump() | {"arm": arms.get(item.product_id)} for item in result.recommendations],

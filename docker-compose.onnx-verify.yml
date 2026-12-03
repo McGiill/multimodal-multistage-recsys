@@ -1,0 +1,22 @@
+# Recommendation-only validation. Compose >= 2.24.4 (!override).
+# Set ONNX_VERIFY_ARTIFACTS and ONNX_VERIFY_DATA to existing data directories.
+services:
+  redis:
+    container_name: onnx-verify-redis
+    ports: !override []
+  api:
+    image: capstone-onnx:verify
+    container_name: onnx-verify-api
+    ports: !override ["127.0.0.1:18000:8000"]
+    environment:
+      PRELOAD_MODELS: "0" # No search model downloads; recommendation is warmed by the benchmark.
+      REC_INFERENCE_BACKEND: ${ONNX_VERIFY_BACKEND:-onnx}
+      REC_MODEL_DIR: /app/artifacts/models/stage12-neg32-v20261124-refit
+      EVENT_LOG_PATH: /tmp/onnx-verify.sqlite3
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    volumes: !override
+      - ${ONNX_VERIFY_ARTIFACTS:?Set ONNX_VERIFY_ARTIFACTS}:/app/artifacts:ro
+      - ${ONNX_VERIFY_DATA:?Set ONNX_VERIFY_DATA}:/app/data:ro
+    cpus: 4
+    mem_limit: 16g

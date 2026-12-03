@@ -1,0 +1,26 @@
+seed: 42
+threads: 4
+sequence:
+  embedding_rank: 32
+  hidden_dim: 32
+  train_rows: 60000
+  valid_rows: 6000
+  test_rows: 10000
+  epochs: 20
+  batch_size: 512
+  lr: 0.001
+final_rank:
+  train_users: 600
+  valid_users: 150
+  rows_per_user: 400
+  max_iter: 80
+  max_leaf_nodes: 15
+  learning_rate: 0.1
+evaluation:
+  users: 1000
+  max_hit_rate_drop: 0.005
+  max_ndcg_drop: 0.002
+  max_recall300_drop: 0.005
+  min_top50_overlap: 0.95
+  max_session_hit20_drop: 0.005
+  min_speed_improvement: 0.05

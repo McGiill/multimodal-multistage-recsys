@@ -1,0 +1,8 @@
+# docker compose -f docker-compose.yml -f docker-compose.onnx.yml up --build api
+services:
+  api:
+    build:
+      dockerfile: docker/onnx.Dockerfile
+    environment:
+      REC_INFERENCE_BACKEND: onnx
+      MODEL_VERSION: stage12-neg32-v20261124-refit

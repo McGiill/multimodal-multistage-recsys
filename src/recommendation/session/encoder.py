@@ -177,6 +177,23 @@ class SessionModel:
 
     # ---- 저장 / 불러오기 ---------------------------------------------------
 
+    @classmethod
+    def from_inference(cls, encoder: Any, index: ItemIndex, config: SessionConfig,
+                       items: np.ndarray, trained: np.ndarray) -> SessionModel:
+        """Attach prepared vectors without constructing or loading a training encoder."""
+        if items.dtype != np.float32 or items.shape != (len(index), config.embedding_dim):
+            raise ValueError("Session inference item vectors have wrong shape or dtype")
+        if trained.dtype != np.bool_ or trained.shape != (len(index),) or trained[0]:
+            raise ValueError("Session inference trained mask is invalid")
+        if not np.isfinite(items).all() or np.any(items[~trained] != 0):
+            raise ValueError("Session inference padding/untrained vectors must be finite and zero")
+        model = cls.__new__(cls)
+        model.encoder, model.index, model.config = encoder, index, config
+        model.trained = trained.copy()
+        model._items = items.view()
+        model._items.flags.writeable = False
+        return model
+
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         torch.save({
