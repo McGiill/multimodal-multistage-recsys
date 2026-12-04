@@ -20,6 +20,7 @@ from src.recommendation.reranking import (
     InMemoryStatsStore,
     MabConfig,
     RandomCategoryExplorer,
+    ThompsonExplorer,
     UCBExplorer,
     build_explorer,
     RerankConfig,
@@ -497,18 +498,22 @@ def store_with(stats: dict[str, tuple[int, int]]) -> InMemoryStatsStore:
 
 def test_mab_config_loads_recommend_yaml():
     cfg = MabConfig.from_recommend_config()
-    assert cfg.algorithm in {"epsilon_greedy", "ucb"}
+    assert cfg.algorithm in {"epsilon_greedy", "ucb", "thompson"}
+    assert cfg.ts_prior == (1, 1)
     assert cfg.arm_field == "category_l2" and cfg.seed == 42
 
 
-def test_mab_config_rejects_thompson():
+def test_mab_config_rejects_unknown_algorithm():
+    MabConfig(algorithm="thompson")  # 보너스 과제 4번으로 지원
     with pytest.raises(ValueError):
-        MabConfig(algorithm="thompson")
+        MabConfig(algorithm="softmax")
 
 
 def test_build_explorer_follows_algorithm():
     assert isinstance(build_explorer(MabConfig(algorithm="epsilon_greedy")), EpsilonGreedyExplorer)
     assert isinstance(build_explorer(MabConfig(algorithm="ucb")), UCBExplorer)
+    ts = build_explorer(MabConfig(algorithm="thompson", ts_prior=(2, 3)))
+    assert isinstance(ts, ThompsonExplorer) and (ts.prior_success, ts.prior_failure) == (2, 3)
 
 
 def test_in_memory_store_counts_and_returns_copies():
@@ -520,7 +525,7 @@ def test_in_memory_store_counts_and_returns_copies():
     assert store.get(["Shoes"])["Shoes"].shown == 4
 
 
-@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer])
+@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer, ThompsonExplorer])
 def test_untried_arms_first(cls):
     # Shoes만 노출 이력이 있으면 나머지 arm을 먼저 시도
     explorer = cls(store=store_with({"Shoes": (100, 50)}))
@@ -528,7 +533,7 @@ def test_untried_arms_first(cls):
     assert "Shoes" not in {explorer.arm_of(c) for c in picked}
 
 
-@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer])
+@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer, ThompsonExplorer])
 def test_pick_uses_distinct_arms_then_wraps(cls):
     explorer = cls()
     picked = explorer.pick(arm_candidates(per_arm=2), 6)
@@ -539,7 +544,7 @@ def test_pick_uses_distinct_arms_then_wraps(cls):
     assert all(c.product_id.endswith("-0") for c in picked[:4])
 
 
-@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer])
+@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer, ThompsonExplorer])
 def test_pick_handles_empty_and_small_pools(cls):
     explorer = cls()
     assert explorer.pick([], 3) == []
@@ -582,7 +587,7 @@ def test_ucb_bonus_favors_less_shown_arm():
     assert explorer.arm_of(picked[0]) == "Swimwear"
 
 
-@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer])
+@pytest.mark.parametrize("cls", [EpsilonGreedyExplorer, UCBExplorer, ThompsonExplorer])
 def test_bandit_converges_to_best_arm(cls):
     # 가짜 클릭률: Shoes 15%, 나머지 3% → 1,000번 반복 후 Shoes를 가장 많이 골라야 함
     true_ctr = {"Shoes": 0.15, "Swimwear": 0.03, "Accessories": 0.03, "Nightwear": 0.03}
@@ -596,6 +601,29 @@ def test_bandit_converges_to_best_arm(cls):
         explorer.record_feedback(arm, rng.random() < true_ctr[arm])
     assert max(counts, key=counts.get) == "Shoes", counts
     assert counts["Shoes"] > 1000 / len(ARMS), counts
+
+
+def test_mab_config_rejects_bad_ts_prior():
+    with pytest.raises(ValueError):
+        MabConfig(ts_prior=(0, 1))
+
+
+def test_thompson_same_seed_same_order():
+    stats = {a: (20, i) for i, a in enumerate(ARMS)}
+    a = ThompsonExplorer(store=store_with(stats), seed=7)
+    b = ThompsonExplorer(store=store_with(stats), seed=7)
+    for _ in range(10):
+        assert [c.product_id for c in a.pick(arm_candidates(), 4)] ==                [c.product_id for c in b.pick(arm_candidates(), 4)]
+
+
+def test_thompson_samples_uncertain_arm_sometimes():
+    # 노출 3번·클릭 0인 arm도 Beta(1, 4)로 분포가 넓어 1위를 하고, 확실히 나쁜 arm(1%)은 안 뽑힘
+    stats = {"Shoes": (1000, 100), "Swimwear": (3, 0), "Accessories": (1000, 10)}
+    explorer = ThompsonExplorer(store=store_with(stats))
+    cands = [c for c in arm_candidates() if c.category_l2 in stats]
+    firsts = [explorer.arm_of(explorer.pick(cands, 1)[0]) for _ in range(500)]
+    assert firsts.count("Swimwear") > 0 and firsts.count("Shoes") > 0
+    assert firsts.count("Accessories") == 0
 
 
 @pytest.mark.parametrize("algorithm", ["epsilon_greedy", "ucb"])

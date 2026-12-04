@@ -1,4 +1,4 @@
-"""MAB 탐색 슬롯 1~2개: Epsilon-Greedy / UCB. is_exploration=True
+"""MAB 탐색 슬롯 1~2개: Epsilon-Greedy / UCB / Thompson Sampling. is_exploration=True
 
 탐색 선택기는 pick(candidates, n) 인터페이스만 맞추면 Reranker 수정 없이 교체된다.
 
@@ -24,7 +24,7 @@ from typing import Any, Mapping, Protocol, Sequence
 from src.common.config import load_config
 from src.recommendation.reranking.items import Candidate
 
-ALGORITHMS = {"epsilon_greedy", "ucb"}
+ALGORITHMS = {"epsilon_greedy", "ucb", "thompson"}
 
 
 class ExplorationPicker(Protocol):
@@ -43,6 +43,7 @@ class MabConfig:
     epsilon: float = 0.1
     ctr_prior: tuple[int, int] = (1, 2)  # Epsilon-Greedy 클릭률 보정 (클릭, 노출)
     ucb_c: float = 2.0
+    ts_prior: tuple[float, float] = (1.0, 1.0)  # Thompson Beta 사전값 (성공, 실패). (1, 1) = 아무것도 모름
     arm_field: str = "category_l2"
     seed: int = 42
 
@@ -55,6 +56,8 @@ class MabConfig:
             raise ValueError("ctr_prior는 0 <= 클릭 < 노출 이어야 함")
         if self.ucb_c < 0:
             raise ValueError("ucb_c는 0 이상이어야 함")
+        if self.ts_prior[0] <= 0 or self.ts_prior[1] <= 0:
+            raise ValueError("ts_prior는 (성공, 실패) 모두 0보다 커야 함")
         if self.arm_field not in {"category_l1", "category_l2", "category_l3"}:
             raise ValueError(f"arm_field 값이 잘못됨: {self.arm_field}")
 
@@ -69,6 +72,7 @@ class MabConfig:
             epsilon=m["epsilon"],
             ctr_prior=tuple(m.get("ctr_prior", [1, 2])),
             ucb_c=m["ucb_c"],
+            ts_prior=tuple(m.get("ts_prior", [1, 1])),
             arm_field=m.get("arm_field", "category_l2"),
             seed=raw.get("seed", 42),
         )
@@ -228,6 +232,27 @@ class UCBExplorer(BanditExplorer):
         return sorted(arms, key=lambda a: self.ucb_score(stats[a], total), reverse=True)
 
 
+class ThompsonExplorer(BanditExplorer):
+    """Thompson Sampling: arm마다 Beta(성공 사전값 + 클릭, 실패 사전값 + 노출 - 클릭)에서 하나씩 뽑아 큰 순.
+
+    노출이 적은 arm은 분포가 넓어 가끔 높게 뽑혀 자연스럽게 시험되고,
+    많이 본 arm은 분포가 좁아져 실제 클릭률대로 뽑힌다. 탐색 비율을 따로 정하지 않는다.
+    사전값 (1, 1)의 평균은 Epsilon-Greedy 보정 클릭률 ctr_prior (1, 2)와 같다.
+    """
+
+    def __init__(self, prior: tuple[float, float] = (1.0, 1.0), **kw: Any) -> None:
+        super().__init__(**kw)
+        self.prior_success, self.prior_failure = prior
+
+    def sample(self, s: ArmStats) -> float:
+        return self.rng.betavariate(self.prior_success + s.clicks,
+                                    self.prior_failure + s.shown - s.clicks)
+
+    def _rank_tried(self, arms: list[str], stats: dict[str, ArmStats]) -> list[str]:
+        draws = {a: self.sample(stats[a]) for a in arms}
+        return sorted(arms, key=lambda a: draws[a], reverse=True)
+
+
 class RandomCategoryExplorer:
     """무작위 기준선: 카테고리를 무작위로 고르고 그 안에서 점수 최고 상품 (MAB 비교용)."""
 
@@ -258,4 +283,6 @@ def build_explorer(cfg: MabConfig | None = None, store: StatsStore | None = None
     common = dict(store=store, arm_field=cfg.arm_field, seed=cfg.seed)
     if cfg.algorithm == "epsilon_greedy":
         return EpsilonGreedyExplorer(epsilon=cfg.epsilon, ctr_prior=cfg.ctr_prior, **common)
+    if cfg.algorithm == "thompson":
+        return ThompsonExplorer(prior=cfg.ts_prior, **common)
     return UCBExplorer(c=cfg.ucb_c, **common)

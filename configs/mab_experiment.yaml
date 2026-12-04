@@ -1,0 +1,18 @@
+# 보너스 과제 4번: MAB 알고리즘 비교 (src/evaluation/mab_regret.py)
+# 알고리즘 하이퍼파라미터(epsilon, ctr_prior, ucb_c, ts_prior, arm_field)는 recommend.yaml 의 reranking.mab 을 그대로 쓴다.
+seed: 42
+n_seeds: 100                 # 반복 실험 수 (seed 42, 43, ... 별로 결과 평균)
+converge_share: 0.8          # 수렴 판정: 최근 converge_window 라운드의 최고 arm 선택 비율이 이 값 이상이 된 첫 라운드
+curve_points: 200            # 그래프·json에 저장하는 곡선 점 개수
+
+scenarios:
+  log:                       # 주 실험: 노출 로그로 추정한 arm(category_l2)별 실제 클릭률을 참값으로
+    split: train             # data/splits/<split>_impressions.parquet
+    source: home             # 추천 화면에 가장 가까운 홈 노출만
+    min_shown: 1000          # 노출이 이보다 적은 arm은 클릭률 추정이 불안정해 제외
+    rounds: 50000            # 10,000에서는 Thompson이 비슷한 상위 arm을 아직 시험 중이라 늘림 (2026-12-04)
+    converge_window: 500
+  synthetic:                 # 보조 실험: 차이가 큰 합성 arm (이전 Epsilon-Greedy 보정 실험과 같은 설정)
+    true_ctr: {good: 0.15, bad: 0.03}
+    rounds: 1000
+    converge_window: 100
