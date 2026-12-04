@@ -17,6 +17,7 @@ from src.recommendation.reranking.mab import (
     MabConfig,
     RandomCategoryExplorer,
     StatsStore,
+    ThompsonExplorer,
     UCBExplorer,
     build_explorer,
 )
@@ -43,6 +44,7 @@ __all__ = [
     "RerankedItem",
     "Reranker",
     "StatsStore",
+    "ThompsonExplorer",
     "UCBExplorer",
     "build_explorer",
     "from_unix",
