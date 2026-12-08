@@ -1,15 +1,17 @@
 /* Local closet extension. Uses the team's router, member selector and design tokens. */
 "use strict";
 
-function closetVisitorId() {
+function closetVisitorId(previousId) {
+  // Also accept the shorter guest IDs from the original storefront.
+  const valid = value => /^NEW-(?:[a-f0-9]{6}|[a-f0-9]{12})$/.test(value || '');
   try {
     let id = localStorage.getItem('closet-visitor-v1');
-    if (!/^NEW-[a-f0-9]{12}$/.test(id || '')) {
-      id = `NEW-${randomHex(12)}`;
+    if (!valid(id)) {
+      id = valid(previousId) ? previousId : `NEW-${randomHex(12)}`;
       localStorage.setItem('closet-visitor-v1', id);
     }
     return id;
-  } catch { return `NEW-${randomHex(12)}`; }
+  } catch { return valid(previousId) ? previousId : `NEW-${randomHex(12)}`; }
 }
 
 const closetSlots = {top:'상의', bottom:'하의', outer:'아우터', dress:'원피스', shoes:'신발'};
@@ -472,9 +474,9 @@ async function renderClosetDetail(oid, params) {
     page.innerHTML = `<a class="link-btn" href="${back}">← ${fromDiscovery ? '코디 둘러보기' : params.get('from') === 'mypage' ? '내 옷장' : '코디 목록'}</a><div class="closet-heading"><div><p class="eyebrow">COMPLETE THE LOOK</p><h1>${esc(data.title)}</h1><p>사진 속 다른 옷과 비슷한 상품을 찾아보세요.</p></div></div>
       <div class="closet-detail"><div><div class="closet-look-photo"><img src="${esc(data.image)}" alt="${esc(data.title)}"><div data-slot="region"></div></div>
       <label class="closet-box-toggle"><input type="checkbox" id="closet-show-region"> ${fromDiscovery ? '참고 상품과 비교한 부위 보기' : '내 옷과 매칭한 부위 보기'}</label></div>
-      <div><div class="closet-owned-note"><span class="eyebrow">${fromDiscovery ? '함께 참고할 상품' : '선택한 내 옷'}</span><h2>${esc(closetName(data.product, catalog))}</h2>${fromDiscovery ? `${closetPhoto(data.product.image, closetName(data.product, catalog))}<a class="link-btn" data-closet-product href="#/product/${encodeURIComponent(pid)}">상품 살펴보기</a>` : '<p class="caption">옷장에 있는 상품은 추천 목록에서 제외해요.</p>'}</div>
+      <div><div class="closet-owned-note"><span class="eyebrow">${fromDiscovery ? '함께 참고할 상품' : '선택한 내 옷'}</span><h2>${esc(closetName(data.product, catalog))}</h2>${fromDiscovery ? `${closetPhoto(data.product.image, closetName(data.product, catalog))}<a class="link-btn" data-closet-product href="#/closet/product/${encodeURIComponent(pid)}">상품 살펴보기</a>` : '<p class="caption">옷장에 있는 상품은 추천 목록에서 제외해요.</p>'}</div>
       <h2>함께 입을 유사 상품</h2><p class="caption">사진 속 실제 착용 상품이 아닙니다. 색·소재·핏에 차이가 있을 수 있어요.</p>
-      ${others.map(g => `<section class="closet-group"><h3>${esc(g.label)}</h3>${g.owned_count ? `<p class="caption">이미 옷장에 있는 상품 ${g.owned_count}개는 제외했어요.</p>` : ''}<div class="closet-similar-grid">${g.products.map(p => `<article class="closet-card">${closetPhoto(p.image, p.name)}<div class="closet-card-body"><h3>${esc(p.name)}</h3><a class="text-btn closet-cta" data-closet-product href="#/product/${encodeURIComponent(p.id)}">상품 상세</a><button class="link-btn" type="button" data-closet-add="${esc(p.id)}">내 옷장에 추가</button></div></article>`).join('') || '<p class="caption">연결할 유사 상품이 없어요.</p>'}</div></section>`).join('') || '<p class="caption">추가로 연결할 의류 영역이 없어요.</p>'}</div></div>`;
+      ${others.map(g => `<section class="closet-group"><h3>${esc(g.label)}</h3>${g.owned_count ? `<p class="caption">이미 옷장에 있는 상품 ${g.owned_count}개는 제외했어요.</p>` : ''}<div class="closet-similar-grid">${g.products.map(p => `<article class="closet-card">${closetPhoto(p.image, p.name)}<div class="closet-card-body"><h3>${esc(p.name)}</h3><a class="text-btn closet-cta" data-closet-product href="#/closet/product/${encodeURIComponent(p.id)}">상품 상세</a><button class="link-btn" type="button" data-closet-add="${esc(p.id)}">내 옷장에 추가</button></div></article>`).join('') || '<p class="caption">연결할 유사 상품이 없어요.</p>'}</div></section>`).join('') || '<p class="caption">추가로 연결할 의류 영역이 없어요.</p>'}</div></div>`;
     const saveActions = document.createElement('div');
     saveActions.className = 'look-dialog-actions';
     saveActions.innerHTML = '<button type="button" class="look-save"></button><span class="saved-status" role="status"></span>';
@@ -512,7 +514,7 @@ document.addEventListener('click', async e => {
     await closetUpdate(add ? 'add' : 'remove', [add ? button.dataset.closetAdd : button.dataset.closetRemove], uid);
     if (state.userId !== uid || location.hash !== hash) return;
     toast(add ? '내 옷장에 추가했어요.' : '옷장에서 뺐어요.');
-    if (hash.startsWith('#/mypage') || hash.startsWith('#/closet/')) route();
+    if (hash === '#/mypage' || hash.startsWith('#/closet/outfit')) route();
     else button.textContent = '옷장에 추가됨';
   } catch (error) { toast(error.message); button.disabled = false; }
 });

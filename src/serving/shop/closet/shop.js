@@ -20,6 +20,12 @@ const CONFIG = {
   similarTopK: 8,
   recentBasis: 3,                       // 홈의 "최근 본 상품과 비슷한 상품": 최근 본 상품 몇 개 기준
   members: ["U00005", "U00020", "U00036", "U00002"], // 시뮬레이터 고객 (조회 이력 있음)
+  onDiscoveryAudience(value) {
+    state.audience = value;
+    state.onboarded = true;
+    saveState();
+    syncControls();
+  },
 };
 
 const AUDIENCE = { all: "전체", women: "여성", men: "남성", kids: "아동" };
@@ -383,7 +389,9 @@ const ROUTES = [
   [/^#\/mypage$/, () => renderCloset()],
   [/^#\/closet\/outfits\/([^?]+)(?:\?(.*))?$/, m => renderClosetOutfits(decodeURIComponent(m[1]), new URLSearchParams(m[2]).get('mode') || 'curated')],
   [/^#\/closet\/outfit\/([^?]+)\?(.*)$/, m => renderClosetDetail(decodeURIComponent(m[1]), new URLSearchParams(m[2]))],
+  [/^#\/closet\/product\/(.+)$/, m => renderProduct(decodeURIComponent(m[1]))],
   [/^#\/onboarding$/, () => renderMoodboard()],
+  [/^#\/outfit-survey$/, () => renderMoodboard()],
   [/^#\/discover$/, () => renderDiscovery()],
   [/^#\/search\?(.*)$/, m => renderSearch(new URLSearchParams(m[1]).get("q") || "")],
   [/^#\/photo$/, () => renderPhoto()],
@@ -393,7 +401,7 @@ const ROUTES = [
 function route() {
   const hash = location.hash || "#/";
   const inCloset = hash.startsWith('#/mypage') || hash.startsWith('#/closet/');
-  const inDiscovery = hash === '#/discover' || hash === '#/onboarding' || (hash === '#/' && state.isNew);
+  const inDiscovery = ['#/discover', '#/onboarding', '#/outfit-survey'].includes(hash) || (hash === '#/' && state.isNew);
   document.getElementById('audience').hidden = inCloset || inDiscovery;
   renderFooter();
   for (const [pattern, render] of ROUTES) {
@@ -420,7 +428,7 @@ function syncControls() {
 }
 
 function renderFooter() {
-  if (location.hash === '#/discover' || location.hash === '#/onboarding' || (state.isNew && (!location.hash || location.hash === '#/'))) {
+  if (['#/discover', '#/onboarding', '#/outfit-survey'].includes(location.hash) || (state.isNew && (!location.hash || location.hash === '#/'))) {
     document.getElementById('footer').textContent = '코디에서 발견하는 옷 · 내 옷장에서 시작하는 코디';
     return;
   }

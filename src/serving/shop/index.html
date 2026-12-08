@@ -6,6 +6,8 @@
   <title>패션 스토어 데모</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="shop.css">
+  <link rel="stylesheet" href="closet/closet.css">
+  <link rel="stylesheet" href="closet/moodboard.css">
 </head>
 <body>
   <!-- 통합 서비스 화면: 취향조사 → 클릭 반영 추천 → 검색 (API 서버가 /shop/ 으로 제공, 동작은 shop.js) -->
@@ -15,6 +17,11 @@
       <form class="searchbar" id="search-form" role="search">
         <input id="q" type="search" autocomplete="off" aria-label="검색어"
                placeholder="찾는 옷을 영어로 입력 (예: black strap top)">
+        <label class="llm-toggle" title="텍스트 검색어에서 색상·종류 등의 조건을 LLM으로 해석">
+          <input id="search-llm" class="sr-only" type="checkbox" role="switch" aria-label="텍스트 검색에 LLM 사용" checked>
+          <span class="llm-track" aria-hidden="true"></span>
+          <span aria-hidden="true">LLM <span class="llm-on">켬</span><span class="llm-off">끔</span></span>
+        </label>
         <label class="icon-btn" title="사진으로 검색 (착용 사진·상품 사진)">
           <input id="photo-input" type="file" accept="image/*" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -31,12 +38,21 @@
         <button id="new-visit" class="text-btn" type="button" title="이번 방문의 클릭을 비우고 처음부터 다시 시작">새 방문</button>
       </div>
     </div>
+    <nav class="shop-nav" aria-label="주요 메뉴">
+      <a href="#/">검색·추천</a>
+      <a href="#/discover">코디 둘러보기</a>
+      <a href="#/mypage">내 옷장</a>
+      <a href="#/outfit-survey">코디 취향 선택</a>
+    </nav>
   </header>
 
   <main id="app" class="page" aria-live="polite"></main>
 
   <footer class="footer" id="footer"></footer>
   <div class="toast" id="toast" role="status" hidden></div>
+  <script src="closet/closet.js"></script>
+  <script src="closet/cold_start.js"></script>
+  <script src="closet/moodboard.js"></script>
   <script src="shop.js"></script>
 </body>
 </html>

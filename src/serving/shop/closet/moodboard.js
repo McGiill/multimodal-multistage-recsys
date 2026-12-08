@@ -108,8 +108,6 @@ async function renderMoodboard(loaded) {
         await post(closetUrl('survey', {}, uid), {selected:skip ? [] : [...picks], skipped:!!skip, clear:!skip && picks.size === 0});
         try { sessionStorage.removeItem(draftKey); } catch {}
         if (!page.isConnected || state.userId !== uid) return;
-        state.onboarded = true;
-        saveState();
         navigate('#/discover');
       } catch (error) {
         busy = false;

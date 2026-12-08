@@ -1,6 +1,7 @@
 """검색기 동작 확인: 작은 가짜 카탈로그 + 가짜 인코더로 FAISS 인덱스까지 실제로 만들어 검색."""
 
 import json
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
@@ -9,6 +10,7 @@ import pytest
 from src.common.faiss_utils import build_index, l2_normalize, load_index, save_index
 from src.common.schemas import SearchType
 from src.search.bm25 import BM25Searcher
+from src.search.query_filters import QueryFilters
 from src.search.searcher import Searcher
 
 DIM = 8
@@ -103,8 +105,19 @@ def test_image_search_returns_cosine_scores(searcher) -> None:
     q = searcher._image_emb_for_test[4]
     result = searcher.search(None, q, top_k=2)
     assert result.search_type == SearchType.IMAGE
+    assert result.query_source is None
     assert result.product_ids[0] == "hm_0000000004"
     assert result.scores[0] == pytest.approx(1.0, abs=1e-4)
+
+
+@pytest.mark.parametrize(("use_llm", "source"), [(True, "llm"), (True, "rules"), (False, "rules")])
+def test_search_reports_parser_even_without_matching_filters(searcher, use_llm, source) -> None:
+    searcher.query_understanding = Mock()
+    searcher.query_understanding.parse.return_value = QueryFilters(source=source)
+    result = searcher.search("q3", None, use_llm=use_llm)
+    searcher.query_understanding.parse.assert_called_once_with("q3", use_llm=use_llm)
+    assert result.query_source == source
+    assert result.product_ids[0] == "hm_0000000003"
 
 
 def test_hybrid_search(searcher) -> None:
