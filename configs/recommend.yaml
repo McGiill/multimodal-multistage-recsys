@@ -133,11 +133,12 @@ reranking:
                                     #   valid(2026-11-21, 교차 점수): 0.5·1은 NDCG +0.0003·+0.0002뿐, Coverage 0.209·0.206(< 0.21) → 0 유지
   mab:
     enabled: true                   # A/B 테스트 Control은 false
-    algorithm: epsilon_greedy       # epsilon_greedy | ucb
+    algorithm: epsilon_greedy       # epsilon_greedy | ucb | thompson (보너스 과제 4번, 비교: src/evaluation/mab_regret.py)
     arm_field: category_l2          # arm 단위 (상품 단위는 클릭이 너무 드묾)
     epsilon: 0.1
     ctr_prior: [1, 2]               # Epsilon-Greedy 클릭률 보정 (클릭, 노출): 초반 운에 갇힘 방지
     ucb_c: 2.0
+    ts_prior: [1, 1]                # Thompson Beta 사전값 (성공, 실패): 아무것도 모름. 평균은 ctr_prior [1, 2]와 같음
     exploration_slots: 1            # 탐색 슬롯 개수 (명세: 1~2개, 위치는 slot_start 기준 자동 계산)
                                     #   2026-11-24: 2 → 1. 정직한 검증 NDCG +0.0003 (다양성 칸 1개 추가 시 Coverage 유지)
 
