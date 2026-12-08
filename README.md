@@ -89,6 +89,30 @@ docs/           실험 리포트 · 아키텍처 · 팀 역할
 | 추천 | HitRate@50 / NDCG@50 / Coverage | ≥ 0.20 / ≥ 0.08 / ≥ 0.20 | 0.5245 / 0.0804 / 0.210 |
 | Latency (p95) | 검색 · 추천 / 후보 / 피처 | < 200ms / < 100ms / < 10ms | 141 · 75ms / 20ms / 0.3ms |
 
+## Continuous Training
+
+새 행동 로그가 1만 건 쌓이면 모델을 다시 학습하고, 검증을 통과하면 레지스트리에 등록합니다. 서빙 모델은 자동으로 바뀌지 않고 사람이 명령으로 바꿉니다. 구조: [docs/architecture.md](docs/architecture.md#8-continuous-training)
+
+```bash
+docker compose --profile ct up --build                                       # 지표 감시 + 재학습
+docker compose run --rm tools python -m src.ct.registry list                 # 등록된 모델 보기
+docker compose run --rm tools python -m src.ct.registry activate <version>   # 서빙 모델 교체
+MODEL_VERSION=stage12-neg32-v20261124-refit docker compose up -d api         # 기존 모델로 되돌리기
+```
+
+2026-12-08에 시뮬레이션 고객 781명의 4주 치 로그 1만 건으로 전체 과정을 한 번 실행했습니다 (서빙 모델·데모 로그와 분리된 폴더).
+
+| 단계 | 결과 |
+|---|---|
+| 트리거 | 5,000건에서는 대기, 10,000건에서 재학습 시작 |
+| 재학습 | Two-Tower · DeepFM · 세션 모델, 약 1시간 25분 (CPU 4코어). GBDT는 서빙 모델에서 복사 |
+| 검증 | Recall@300 0.891 (기준 0.30), AUC 0.845 (기준 0.70) → 통과, 등록 |
+| 교체 | API를 다시 켜지 않아도 새 모델로 응답 (첫 요청만 약 4초), 기존 모델로 되돌리기 확인 |
+| 감시 | CTR 8.8% (기준 2%), HitRate@50 0.5245 (기준 0.20) 정상. 마지막 평가가 7일을 넘었다는 알림 1건 |
+
+- 이 검증값은 위 목표 지표와 비교할 수 없습니다. 새 로그의 클릭은 모두 우리 모델이 보여준 상품에서 나와 Recall이 높게 나오고, 같은 로그로 재면 기존 모델도 0.891입니다. AUC는 구매 13건으로 계산해 오차가 큽니다 (기존 모델 0.827). 그래서 서빙 모델은 바꾸지 않았습니다.
+- 검증·테스트 기간마다 구매를 24시간 넘게 지켜봐야 해서, 실시간 로그는 약 10일 치가 쌓여야 재학습합니다. 그 전에는 `deferred`로 미룹니다.
+
 ## 재현성
 
 - `random_seed = 42` (시뮬레이터 · 분할 · 학습)
