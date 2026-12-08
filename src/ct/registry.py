@@ -93,6 +93,8 @@ class ModelRegistry:
             cfg = json.loads((path / "config.json").read_text())
             required = ["two_tower.pt", "items.faiss", "index_ids.json", "item_vectors.npy",
                         "features/metadata.json", f"ranking_{cfg['ranking'].get('objective', 'cvr')}.pt"]
+            if (cfg.get("final_rank") or {}).get("enabled", False):
+                required.append("final_ranker.pkl")  # 없으면 서빙이 조용히 DeepFM 순서로 떨어진다
             if any(not (path / name).is_file() for name in required):
                 raise ValueError("Model bundle is incomplete")
             con.execute("INSERT INTO pointers VALUES ('active',?) ON CONFLICT(name) DO UPDATE SET version=excluded.version",

@@ -1,14 +1,23 @@
 import copy
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from src.common.schemas import Event, Impression
 from src.ct.monitor import collect_metrics, inspect_metrics
 from src.ct.registry import ModelRegistry
-from src.ct.trigger import DeferredTraining, job_lock, prepare_snapshot, run_once
+from src.ct.trigger import (
+    DeferredTraining,
+    copy_final_ranker,
+    job_lock,
+    prepare_snapshot,
+    run_once,
+    user_level_recall,
+)
 from src.serving.event_log import EventLog
 
 
@@ -123,6 +132,50 @@ def test_registry_requires_validation_complete_bundle_and_retains_old_models(tmp
     assert registry.retention_candidates(1) == []
 
 
+def test_registry_refuses_bundle_without_enabled_final_ranker(tmp_path):
+    registry = ModelRegistry(tmp_path / "registry")
+    model = tmp_path / "model"
+    for f in ["two_tower.pt", "items.faiss", "index_ids.json", "item_vectors.npy", "features/metadata.json", "ranking_ctr.pt"]:
+        (model / f).parent.mkdir(parents=True, exist_ok=True)
+        (model / f).write_bytes(b"fixture")
+    (model / "config.json").write_text(json.dumps({"ranking": {"objective": "ctr"}, "final_rank": {"enabled": True}}))
+    registry.register("v1", model)
+    assert registry.validate("v1", {"auc": .8}, {"auc": .7})
+    with pytest.raises(ValueError, match="incomplete"):
+        registry.activate("v1")
+    (model / "final_ranker.pkl").write_bytes(b"fixture")
+    assert registry.activate("v1") == model
+
+
+def test_validation_recall_is_user_level():
+    class Retriever:
+        def retrieve(self, user, k, at):
+            return (np.array([1, 2]) if user == "a" else np.array([3])), None, None
+
+    models = SimpleNamespace(store=SimpleNamespace(item_ids=["p1", "p2", "p3", "p4"]), retriever=Retriever())
+    targets = SimpleNamespace(users=["a", "b"], at=np.array([0.0, 0.0]),
+                              truth=[np.array([1, 2, 4]), np.array([4])])
+    # 고객 a: 정답 3개 중 2개, 고객 b: 1개 중 0개 → 고객 평균 1/3 (조회 건수와 무관)
+    assert user_level_recall(models, targets, 2) == pytest.approx(1 / 3)
+
+
+def test_final_ranker_is_copied_from_serving_bundle_or_training_stops(tmp_path):
+    base, out = tmp_path / "serving", tmp_path / "new"
+    base.mkdir()
+    out.mkdir()
+    cfg = {"final_rank": {"enabled": True}, "ct": {"base_bundle": str(base)}}
+    with pytest.raises(FileNotFoundError, match="final_ranker.pkl"):
+        copy_final_ranker(out, cfg)
+    (base / "final_ranker.pkl").write_bytes(b"gbdt")
+    (base / "final_ranker.json").write_text("{}")
+    copy_final_ranker(out, cfg)
+    assert (out / "final_ranker.pkl").read_bytes() == b"gbdt" and (out / "final_ranker.json").is_file()
+    off = tmp_path / "off"
+    off.mkdir()
+    copy_final_ranker(off, {"final_rank": {"enabled": False}})
+    assert not any(off.iterdir())
+
+
 def test_monitor_distinguishes_missing_metrics_from_below_threshold(tmp_path):
     log = EventLog(tmp_path / "events.sqlite3")
     values = collect_metrics(log, tmp_path / "missing.json")
@@ -152,21 +205,36 @@ def test_real_training_pipeline_consumes_snapshot_and_writes_separate_session_mo
     rec["candidate"].update(epochs=1, embedding_dim=4, batch_size=16, history_len=3, n_candidates=3,
                             faiss_index_type="flat", image_features={"enabled": False})
     rec["session"].update(epochs=1, embedding_dim=4, hidden_dim=4, batch_size=16, max_len=3, eval_k=2)
+    rec["final_rank"]["enabled"] = True
+    # 서빙 중인 묶음의 최종 순위 모델(GBDT) 대역: 새 묶음은 이 파일을 복사해 가져야 한다
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    from src.recommendation.final_rank import FEATURES, FinalRanker
+
+    base = tmp_path / "serving"
+    base.mkdir()
+    est = HistGradientBoostingClassifier(max_iter=2).fit(np.random.default_rng(0).random((40, len(FEATURES))),
+                                                         np.arange(40) % 2)
+    FinalRanker([est], FEATURES, {"fixture": True}).save(base)
+    (base / "final_ranker.json").write_text("{}")
     registry = ModelRegistry(tmp_path / "registry")
     ct = config(tmp_path)
     ct["registry"]["validation"] = {"recall_at_300": 0, "ranking_auc": 0}
     result = run_once(log=log, cfg=ct, recommendation_cfg=rec, source=source,
-                      work_dir=tmp_path / "real-work", registry=registry)
+                      work_dir=tmp_path / "real-work", registry=registry, base_bundle=base)
     assert result["status"] == "validated", result
     assert not result["activated"] and registry.resolve_active() is None
-    assert set(result["metrics"]) == {"recall_at_300", "ranking_auc"}
+    assert set(result["metrics"]) == {"recall_at_300", "ranking_auc", "view_recall_at_300"}
+    assert result["base_bundle"] == str(base)
     output = registry.activate(result["version"])
     assert registry.resolve_active() == output
     assert (output / "session_encoder.pt").is_file()
     assert (output / "ranking_ctr.pt").is_file()
     assert (output / "metrics.json").is_file()
+    assert (output / "final_ranker.pkl").read_bytes() == (base / "final_ranker.pkl").read_bytes()
     saved = json.loads((output / "config.json").read_text())
     assert saved["session"]["model_file"] == str(output / "session_encoder.pt")
+    assert saved["ct"]["base_bundle"] == str(base)
 
 
 def test_monitor_reads_latest_matching_view_result_from_combined_evaluation(tmp_path, monkeypatch):

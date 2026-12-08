@@ -1,0 +1,16 @@
+{
+  "target": "feature",
+  "measured_at": "2026-12-08T05:15:34",
+  "platform": "Linux-6.12.76-linuxkit-aarch64-with-glibc2.41",
+  "cpu": "",
+  "cpu_count": 10,
+  "cpu_limit": 4.0,
+  "torch_threads": 4,
+  "store": "RedisFeatureStore",
+  "lookup": {
+    "p50_ms": 0.16,
+    "p95_ms": 0.34,
+    "mean_ms": 0.2,
+    "max_ms": 1.26
+  }
+}

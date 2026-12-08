@@ -11,6 +11,6 @@ retrain:
 registry:
   dir: artifacts/models
   keep_last: 5
-  validation:
-    recall_at_300: 0.30
+  validation:                # 재학습 스냅샷의 test 기간(새 로그의 마지막 10%)으로 잰다
+    recall_at_300: 0.30      # 사용자 단위 Stage 1 Recall@300 (명세 판정과 같은 정의, src/ct/trigger.py user_level_recall)
     ranking_auc: 0.70
