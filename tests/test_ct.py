@@ -104,6 +104,47 @@ def test_trigger_checkpoints_success_not_failure_and_never_promotes(tmp_path):
     assert not (tmp_path / "work/trigger_state.json").exists()
 
 
+def write_monitor(work, alerts, at=None):
+    work.mkdir(parents=True, exist_ok=True)
+    stamp = (at or datetime.now(timezone.utc)).isoformat()
+    (work / "monitor_latest.json").write_text(json.dumps({"measured_at": stamp, "alerts": alerts}))
+
+
+def test_performance_drop_lowers_the_new_log_threshold(tmp_path):
+    source, log = source_and_log(tmp_path)  # 새 로그 40건
+    cfg = config(tmp_path)
+    cfg["retrain"] = {"new_log_trigger": 100, "degraded_log_trigger": 30, "degraded_alert_max_age_sec": 3600}
+    work = tmp_path / "work"
+    args = {"log": log, "cfg": cfg, "recommendation_cfg": REC, "source": source, "work_dir": work,
+            "registry": ModelRegistry(tmp_path / "registry"),
+            "trainer": lambda *_: {"recall_at_300": .4, "ranking_auc": .8}}
+    low_ctr = {"metric": "ctr", "status": "below_threshold", "value": .01, "threshold": .02}
+    assert run_once(**args)["needed"] == 100  # 감시 결과 없음: 평소 기준
+    write_monitor(work, [{"metric": "evaluation", "status": "stale"}, {"metric": "hitrate_at_50", "status": "unavailable"}])
+    assert run_once(**args)["needed"] == 100  # 측정 문제는 성능 저하가 아니다
+    write_monitor(work, [low_ctr], datetime.now(timezone.utc) - timedelta(hours=2))
+    assert run_once(**args)["needed"] == 100  # 오래된 감시 결과는 쓰지 않는다
+    write_monitor(work, [low_ctr])
+    result = run_once(**args)
+    assert result["status"] == "validated" and not result["activated"]
+    assert result["trigger"] == {"reason": "degraded", "needed": 30, "alerts": [low_ctr]}
+    # 학습에 쓴 로그는 다시 세지 않는다: 저하가 이어져도 새 로그 30건을 다시 기다린다
+    assert run_once(**args) == {"status": "waiting", "new_events": 0, "needed": 30, "watermark": 40, "degraded": ["ctr"]}
+
+
+def test_deferred_job_updates_only_the_latest_record(tmp_path):
+    source, log = source_and_log(tmp_path)
+    rec = copy.deepcopy(REC)
+    rec["ranking"] = {"objective": "ctcvr", "cvr_window_seconds": 7 * 86400}  # 검증 기간(2일)이 구매 관찰 기간보다 짧다
+    work = tmp_path / "work"
+    args = {"log": log, "cfg": config(tmp_path), "recommendation_cfg": rec, "source": source, "work_dir": work,
+            "registry": ModelRegistry(tmp_path / "registry")}
+    for _ in range(2):
+        assert run_once(**args)["status"] == "deferred"
+    assert json.loads((work / "trigger_latest.json").read_text())["status"] == "deferred"
+    assert not (work / "jobs").exists() and not (work / "trigger_state.json").exists()
+
+
 def test_job_lock_prevents_concurrent_workers(tmp_path):
     with job_lock(tmp_path / "lock") as first:
         assert first

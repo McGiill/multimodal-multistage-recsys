@@ -23,6 +23,7 @@ from typing import Any
 import pandas as pd
 
 from src.common.config import ROOT, artifact_dir, data_dir, load_config
+from src.ct.monitor import _evaluation_time as measured_time
 from src.ct.registry import ModelRegistry
 from src.recommendation.runtime_config import serving_version
 from src.serving.event_log import EventLog, get_event_log
@@ -213,6 +214,27 @@ def train_snapshot(snapshot: Path, model_dir: Path, cfg: dict[str, Any]) -> dict
             "view_recall_at_300": report["retrieval"]["recall_at_300"]}
 
 
+def performance_alerts(work: Path, cfg: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:
+    """최근 감시 결과(monitor가 같은 폴더에 쓰는 monitor_latest.json)의 성능 저하 알림.
+
+    HitRate@50·CTR이 기준 미만인 알림(below_threshold)만 센다. 평가 파일이 오래됐거나(stale) 값을 못 잰 것(unavailable)은
+    측정 문제라 재학습 사유가 아니다. degraded_alert_max_age_sec보다 오래된 결과는 버린다: monitor가 멈춘 뒤에도
+    옛 알림 때문에 계속 낮은 기준으로 재학습하지 않게 한다. 설정에 degraded_log_trigger가 없으면 쓰지 않는다.
+    """
+    retrain = cfg["retrain"]
+    if retrain.get("degraded_log_trigger") is None:
+        return []
+    try:
+        latest = json.loads((work / "monitor_latest.json").read_text())
+        at, alerts = measured_time(latest.get("measured_at")), list(latest.get("alerts") or [])
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    max_age = float(retrain.get("degraded_alert_max_age_sec", 7200))
+    if at is None or ((now or datetime.now(timezone.utc)) - at).total_seconds() > max_age:
+        return []
+    return [a for a in alerts if isinstance(a, dict) and a.get("status") == "below_threshold"]
+
+
 def run_once(log: EventLog | None = None, cfg: dict[str, Any] | None = None,
              recommendation_cfg: dict[str, Any] | None = None, source: Path | None = None,
              work_dir: Path | None = None, registry: ModelRegistry | None = None,
@@ -229,8 +251,15 @@ def run_once(log: EventLog | None = None, cfg: dict[str, Any] | None = None,
         checkpoint = work / "trigger_state.json"
         state = json.loads(checkpoint.read_text()) if checkpoint.exists() else {"watermark": 0}
         count = log.count_since(int(state["watermark"]))
-        if count < int(cfg["retrain"]["new_log_trigger"]):
-            return {"status": "waiting", "new_events": count, "watermark": state["watermark"]}
+        retrain = cfg["retrain"]
+        needed = int(retrain["new_log_trigger"])
+        degraded = performance_alerts(work, cfg)
+        if degraded:  # 성능 저하: 새 로그가 조금만 쌓여도 다시 학습한다. 검증 기간 조건(prepare_snapshot)은 같다
+            needed = min(needed, max(1, int(retrain["degraded_log_trigger"])))
+        if count < needed:
+            return {"status": "waiting", "new_events": count, "needed": needed, "watermark": state["watermark"],
+                    "degraded": [alert.get("metric") for alert in degraded]}
+        reason = "new_logs" if count >= int(retrain["new_log_trigger"]) else "degraded"
         end = log.high_watermark()
         base = base_bundle
         if base is None and (rec.get("final_rank") or {}).get("enabled", False):
@@ -244,10 +273,14 @@ def run_once(log: EventLog | None = None, cfg: dict[str, Any] | None = None,
             rec["ct"] = {"base_bundle": str(base)}  # 최종 순위 모델을 복사해 올 묶음 (새 묶음 config.json에 출처로 남는다)
         job: dict[str, Any] = {"version": version, "watermark": end, "previous_watermark": state["watermark"],
                                "new_events": count, "snapshot": str(snapshot), "model_dir": str(model_dir),
-                               "base_bundle": str(base) if base is not None else None}
+                               "base_bundle": str(base) if base is not None else None,
+                               "trigger": {"reason": reason, "needed": needed, "alerts": degraded}}
         try:
             job["snapshot_meta"] = prepare_snapshot(source or data_dir(), snapshot, log, end, rec)
             write_json(snapshot / "recommend_config.json", rec)
+            drop = ", ".join(str(a.get("metric")) for a in degraded)
+            print(f"[CT Trigger] 새 로그 {count:,}건 (기준 {needed:,}건{', 성능 저하: ' + drop if degraded else ''})"
+                  f" → {'스냅샷 준비 완료' if prepare_only else '재학습 시작'} {version}", flush=True)
             if prepare_only:
                 job["status"] = "prepared"
             else:
@@ -261,7 +294,8 @@ def run_once(log: EventLog | None = None, cfg: dict[str, Any] | None = None,
             job.update(status="deferred", reason=str(exc))
         except Exception as exc:  # noqa: BLE001 - preserve job failure/checkpoint on any training backend error
             job.update(status="failed", reason=f"{type(exc).__name__}: {exc}")
-        write_json(work / "jobs" / f"{version}.json", job)
+        if job["status"] != "deferred":  # 미룬 작업은 기록을 쌓지 않는다 (조건이 찰 때까지 매 확인마다 다시 미룬다)
+            write_json(work / "jobs" / f"{version}.json", job)
         write_json(work / "trigger_latest.json", job)
         return job
 

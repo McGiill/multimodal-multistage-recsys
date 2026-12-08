@@ -1,0 +1,154 @@
+{
+  "hardware": {
+    "platform": "Linux-6.12.76-linuxkit-aarch64-with-glibc2.41",
+    "cpu": "",
+    "logical_cpus": 10
+  },
+  "threads": 4,
+  "warmup": 10,
+  "requests": 100,
+  "top_n": 50,
+  "concurrency": 1,
+  "at": "2026-03-24T00:00:00+00:00",
+  "catalog_size": 50000,
+  "scope": "CPU real models, Stage 1/2/final rank/Stage 3. API via in-process TestClient, not network.",
+  "runs": {
+    "torch": {
+      "pipeline": {
+        "mean_ms": 77.83041252900148,
+        "p50_ms": 75.47243799490388,
+        "p95_ms": 103.41198781825368,
+        "max_ms": 118.09062500833534
+      },
+      "phases": {
+        "candidate_ms": {
+          "mean_ms": 26.466838301566895,
+          "p50_ms": 26.13810398906935,
+          "p95_ms": 62.59212705190292,
+          "max_ms": 78.21483301813714
+        },
+        "ranking_ms": {
+          "mean_ms": 46.85680499969749,
+          "p50_ms": 41.800812497967854,
+          "p95_ms": 72.60022913251304,
+          "max_ms": 82.9692909901496
+        },
+        "reranking_ms": {
+          "mean_ms": 4.053940850135405,
+          "p50_ms": 3.603312492487021,
+          "p95_ms": 6.255439251253846,
+          "max_ms": 17.532625002786517
+        },
+        "total_ms": {
+          "mean_ms": 77.37758415139979,
+          "p50_ms": 75.1146460097516,
+          "p95_ms": 103.11701426981016,
+          "max_ms": 117.63279099250212
+        }
+      },
+      "api_testclient": {
+        "mean_ms": 82.66601462994004,
+        "p50_ms": 81.71893750841264,
+        "p95_ms": 103.51365385577083,
+        "max_ms": 127.16537501546554
+      },
+      "api_server_pipeline": {
+        "mean_ms": 76.49594089074526,
+        "p50_ms": 75.02327099791728,
+        "p95_ms": 97.88706250983523,
+        "max_ms": 120.70954201044515
+      }
+    },
+    "onnx": {
+      "pipeline": {
+        "mean_ms": 48.91334378073225,
+        "p50_ms": 44.42983299668413,
+        "p95_ms": 71.51825768669369,
+        "max_ms": 81.53999998467043
+      },
+      "phases": {
+        "candidate_ms": {
+          "mean_ms": 14.137471229478251,
+          "p50_ms": 11.051395485992543,
+          "p95_ms": 34.63897675392218,
+          "max_ms": 47.28441598126665
+        },
+        "ranking_ms": {
+          "mean_ms": 30.02438707946567,
+          "p50_ms": 26.050458487588912,
+          "p95_ms": 52.142454142449424,
+          "max_ms": 56.26258297706954
+        },
+        "reranking_ms": {
+          "mean_ms": 4.416824989311863,
+          "p50_ms": 3.577103983843699,
+          "p95_ms": 5.793555635318623,
+          "max_ms": 27.881791989784688
+        },
+        "total_ms": {
+          "mean_ms": 48.57868329825578,
+          "p50_ms": 44.05264549131971,
+          "p95_ms": 71.15503538225312,
+          "max_ms": 81.21474998188205
+        }
+      },
+      "api_testclient": {
+        "mean_ms": 53.64330299955327,
+        "p50_ms": 51.058646000456065,
+        "p95_ms": 75.92970356345177,
+        "max_ms": 151.1159170186147
+      },
+      "api_server_pipeline": {
+        "mean_ms": 47.23969880113145,
+        "p50_ms": 43.381124996813014,
+        "p95_ms": 69.52278508542804,
+        "max_ms": 142.60566601296887
+      }
+    }
+  },
+  "parity": {
+    "onnx_vs_torch_pipeline": {
+      "requests": 100,
+      "exact_order_fraction": 1.0,
+      "mean_set_overlap": 1.0,
+      "max_shared_score_difference": 8.344650268554688e-07
+    },
+    "onnx_vs_torch_api": {
+      "requests": 100,
+      "exact_order_fraction": 1.0,
+      "mean_set_overlap": 1.0,
+      "max_shared_score_difference": 0.00037914514541625977
+    }
+  },
+  "variants": [
+    [
+      "torch",
+      "torch",
+      "0"
+    ],
+    [
+      "onnx",
+      "onnx",
+      "1"
+    ]
+  ],
+  "model_files_bytes": {
+    "original": {
+      "two_tower.pt": 15799834,
+      "ranking_ctcvr.pt": 769746,
+      "final_ranker.pkl": 4351458,
+      "session_encoder_v20261119.pt": 14156731
+    },
+    "onnx": {
+      "final_rank_0.onnx": 2828402,
+      "deepfm.onnx": 770748,
+      "session.onnx": 12924583,
+      "user_tower.onnx": 15803662
+    }
+  },
+  "versions": {
+    "torch": "2.14.1+cpu",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0"
+  }
+}

@@ -114,6 +114,11 @@ def monitor_once(log: EventLog | None = None, cfg: dict[str, Any] | None = None,
     if alerts:
         with (folder / "alerts.jsonl").open("a") as f:
             f.write(json.dumps({"measured_at": result["measured_at"], "alerts": alerts}, ensure_ascii=False) + "\n")
+    drop = [a for a in alerts if a["status"] == "below_threshold"]
+    if drop:  # retrainer(trigger.performance_alerts)가 이 결과를 읽고 재학습 기준을 낮춘다
+        n = (cfg.get("retrain") or {}).get("degraded_log_trigger")
+        names = ", ".join(f"{a['metric']} {a['value']:.4f} < {a['threshold']}" for a in drop)
+        print(f"[CT Monitor] 성능 저하 감지 ({names})" + (f" → 새 로그 {int(n):,}건부터 재학습" if n else ""), flush=True)
     print(json.dumps(result, ensure_ascii=False), flush=True)
     return result
 

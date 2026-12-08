@@ -7,6 +7,8 @@ monitor:
     ctr: 0.02
 retrain:
   new_log_trigger: 10000
+  degraded_log_trigger: 1000         # monitor가 성능 저하(위 thresholds 미달)를 기록했으면 새 로그 이만큼부터 재학습
+  degraded_alert_max_age_sec: 7200   # 이보다 오래된 감시 결과는 쓰지 않는다 (감시 주기의 2배. monitor가 멈추면 평소 기준으로)
   poll_interval_sec: 60
 registry:
   dir: artifacts/models

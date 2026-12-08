@@ -1,0 +1,59 @@
+{
+  "scope": "Real loopback HTTP GET /api/recommend; production src.serving.main app; no session clicks or external preferences",
+  "warmup": 10,
+  "requests": 100,
+  "top_n": 50,
+  "threads": 4,
+  "concurrency": 1,
+  "at": "2026-03-24T00:00:00+00:00",
+  "runs": {
+    "onnx": {
+      "http": {
+        "mean_ms": 42.89611632935703,
+        "p50_ms": 40.21395850577392,
+        "p95_ms": 57.59524790773866,
+        "max_ms": 74.59279199247248
+      },
+      "server_pipeline": {
+        "mean_ms": 37.3148387807305,
+        "p50_ms": 34.33647900237702,
+        "p95_ms": 50.254566983494435,
+        "max_ms": 68.69804201414809
+      }
+    },
+    "torch": {
+      "http": {
+        "mean_ms": 69.06016917986562,
+        "p50_ms": 67.66291699022986,
+        "p95_ms": 93.21807498781708,
+        "max_ms": 122.9735010128934
+      },
+      "server_pipeline": {
+        "mean_ms": 62.823278330033645,
+        "p50_ms": 61.61841700668447,
+        "p95_ms": 86.58785000443457,
+        "max_ms": 117.3156670120079
+      }
+    }
+  },
+  "variants": [
+    [
+      "onnx",
+      "onnx",
+      "1"
+    ],
+    [
+      "torch",
+      "torch",
+      "0"
+    ]
+  ],
+  "parity": {
+    "torch": {
+      "requests": 100,
+      "exact_order_fraction": 1.0,
+      "mean_set_overlap": 1.0,
+      "max_shared_score_difference": 8.344650268554688e-07
+    }
+  }
+}

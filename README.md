@@ -91,7 +91,7 @@ docs/           실험 리포트 · 아키텍처 · 팀 역할
 
 ## Continuous Training
 
-새 행동 로그가 1만 건 쌓이면 모델을 다시 학습하고, 검증을 통과하면 레지스트리에 등록합니다. 서빙 모델은 자동으로 바뀌지 않고 사람이 명령으로 바꿉니다. 구조: [docs/architecture.md](docs/architecture.md#8-continuous-training)
+새 행동 로그가 1만 건 쌓이면 모델을 다시 학습하고, 검증을 통과하면 레지스트리에 등록합니다. 감시에서 성능 저하(HitRate@50 0.20 미만 또는 CTR 2% 미만)가 나오면 새 로그 1,000건부터 다시 학습합니다. 서빙 모델은 자동으로 바뀌지 않고 사람이 명령으로 바꿉니다. 구조: [docs/architecture.md](docs/architecture.md#8-continuous-training)
 
 ```bash
 docker compose --profile ct up --build                                       # 지표 감시 + 재학습
@@ -112,6 +112,16 @@ MODEL_VERSION=stage12-neg32-v20261124-refit docker compose up -d api         # �
 
 - 이 검증값은 위 목표 지표와 비교할 수 없습니다. 새 로그의 클릭은 모두 우리 모델이 보여준 상품에서 나와 Recall이 높게 나오고, 같은 로그로 재면 기존 모델도 0.891입니다. AUC는 구매 13건으로 계산해 오차가 큽니다 (기존 모델 0.827). 그래서 서빙 모델은 바꾸지 않았습니다.
 - 검증·테스트 기간마다 구매를 24시간 넘게 지켜봐야 해서, 실시간 로그는 약 10일 치가 쌓여야 재학습합니다. 그 전에는 `deferred`로 미룹니다.
+
+2026-12-09에는 같은 폴더에 로그 4,501건을 더해 성능 저하 경로를 확인했습니다. 실제 기준으로 감시하면 저하가 없어(CTR 8.8%) 새 로그 1만 건을 기다렸습니다. CTR 기준을 시험용으로 10%로 올려 저하를 만들자 기준이 1,000건으로 낮아져 바로 재학습을 시작했고, 학습용 스냅샷까지 만든 것을 확인했습니다 (`--prepare-only`). 학습 단계는 위 실행과 같아 다시 돌리지 않았습니다.
+
+## 보너스 과제
+
+| 과제 | 결과 | 리포트 |
+|---|---|---|
+| 1. Query Understanding | 검색어에서 가격·색·종류 조건을 뽑아 후보를 거릅니다 (사전 규칙, 요청 시 LLM) | [report_search.md](docs/report_search.md) |
+| 3. 모델 경량화 (ONNX) | 추천 API p95 89.5 → 54.7ms (−39%), 추천 결과 동일 | [report_onnx.md](docs/report_onnx.md) |
+| 4. Thompson Sampling MAB | ε-Greedy·UCB1·무작위와 누적 Regret·수렴 속도 비교 | [report_mab_thompson.md](docs/report_mab_thompson.md) |
 
 ## 재현성
 
