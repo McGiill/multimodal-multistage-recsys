@@ -13,7 +13,8 @@ llm:                      # 종류·색·무늬·고객층 추출. 꺼져 있거
   device: auto            # auto | cpu | cuda | mps. LoRA 모델 CPU 쿼리당 약 6~7초, GPU 약 2초 (2026-11-21, 이 PC)
   few_shot: false         # 아래 examples를 프롬프트에 넣을지. LoRA 모델은 예시 없이 학습해서 false
   max_new_tokens: 140     # 필터 6칸 ≈ 35~40 토큰 + visual_description
-  max_time_s: 15.0        # 생성 시간 상한. 넘으면 JSON이 덜 끝나서 규칙으로 대체
+  max_time_s: 30.0        # 생성 시간 상한. 넘으면 JSON이 덜 끝나서 규칙으로 대체
+                          #   15 → 30 (2026-12-09): Docker CPU 4코어에서 결혼식 정장 예문이 14.5초, 시뮬레이터가 돌면 15초를 넘어 실패
   max_array_length: 3     # kind / color / pattern 목록 최대 길이 (스키마 maxItems + 검증에서 자름)
   cache_size: 1024        # 같은 검색어는 다시 생성하지 않음 (LRU)
   system_prompt: >-
