@@ -6,20 +6,24 @@
 
 1. 가격: 규칙. 소형 LLM은 이하/이상 방향을 자주 틀려서 ("less than $40" → min=max=40) 규칙이 찾으면 규칙 값을 쓴다.
    규칙이 못 찾고 LLM만 찾은 가격은 그 숫자가 검색어에 있을 때만 쓴다. 가격 표현은 문장에서 빼고 인코딩한다.
-2. 종류·색·무늬·고객층: 소형 LLM(Qwen3-0.6B, 4B 라벨로 LoRA 학습)이 정해진 보기 중에서 골라 JSON으로 답한다
-   (lm-format-enforcer로 형식 강제). LLM이 꺼져 있거나, 요청이 LLM을 쓰지 않거나 (use_llm=False),
-   실패하면 (로딩 실패 / 형식 깨짐 / 시간 초과) 사전 단어 매칭 규칙으로 대체.
+2. 종류·색·무늬·고객층: 규칙 우선. 사전(+ synonyms) 단어 매칭으로 먼저 찾는다.
+   - blockers ("bikini top", "black tie")와 부정 표현 뒤의 값 ("dress but not black"의 black)은 필터로 쓰지 않는다.
+   - 규칙이 설명하지 못한 단어가 남을 때만 (llm_trigger) 소형 LLM(Qwen3-0.6B, 4B 라벨로 LoRA 학습)을 불러
+     규칙이 비워 둔 칸만 채운다. 정해진 보기 중에서 골라 JSON으로 답하고 (lm-format-enforcer로 형식 강제),
+     부정된 값은 LLM이 골라도 버린다. LLM이 꺼져 있거나, use_llm=False거나, 실패하면 규칙 결과 그대로.
    describe가 켜져 있으면 상황 표현을 보이는 특징으로 풀어 쓴 visual_description도 받는다 (LoRA 모델의 출력 형식).
 3. 카탈로그 값으로 변환: kind → category_l3, color → color, pattern → pattern, audience → category_l1.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from src.common.config import ROOT
@@ -27,6 +31,8 @@ from src.search.query_parser import parse_query
 
 _NUMBER = r"(\d+(?:\.\d+)?)"
 _CURRENCY = r"(?:dollars?|usd|bucks)"
+# 사전 단어 패턴이 re 내부 캐시(512개)를 넘기므로 이 파일의 패턴은 따로 캐시한다 (매번 다시 컴파일하면 쿼리당 십수 ms)
+_re = lru_cache(maxsize=None)(re.compile)
 
 
 @dataclass
@@ -38,7 +44,7 @@ class QueryFilters:
     price_min: float | None = None                     # 달러 (카탈로그 price와 같은 단위)
     price_max: float | None = None
     text: str = ""                                     # 가격 표현을 뺀 문장 (CLIP·BM25 점수에 사용)
-    source: str = "rules"                              # 종류·색·무늬·고객층을 뽑은 곳: llm | rules
+    source: str = "rules"                              # 종류·색·무늬·고객층을 뽑은 곳: rules | rules+llm (LLM이 빈 칸을 채움)
     description: str = ""                              # LLM의 visual_description (아직 검색 점수에는 쓰지 않음)
 
     def __bool__(self) -> bool:
@@ -50,8 +56,57 @@ def _words_regex(words: list[str]) -> str:
     return "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
 
 
+@lru_cache(maxsize=None)
 def _word_pattern(word: str) -> re.Pattern[str]:
     return re.compile(r"(?<![a-z0-9])" + re.escape(word.lower()) + r"(?![a-z0-9])")
+
+
+@lru_cache(maxsize=None)
+def _blank_pattern(words: tuple[str, ...]) -> re.Pattern[str]:
+    return re.compile(r"(?<![a-z0-9])(?:" + _words_regex([w.lower() for w in words]) + r")(?![a-z0-9])")
+
+
+def _blank(text: str, words: list[str]) -> str:
+    """words에 해당하는 표현을 같은 길이의 공백으로 지운다 (긴 표현 먼저, 위치 유지)."""
+    if not words:
+        return text
+    return _blank_pattern(tuple(words)).sub(lambda m: " " * len(m.group()), text)
+
+
+def with_synonyms(dictionary: dict[str, Any], synonyms: dict[str, Any]) -> dict[str, Any]:
+    """style_search 사전 복사본에 synonyms를 더한다 (원본 설정은 스타일 사진 검색도 쓰므로 건드리지 않음)."""
+    out = copy.deepcopy(dictionary)
+    for kind, words in synonyms.get("kinds", {}).items():
+        out["targets"].append({"words": list(words), "kinds": [kind]})
+    for color, words in synonyms.get("colors", {}).items():
+        out["colors"][color]["words"] = list(out["colors"][color]["words"]) + list(words)
+    return out
+
+
+# ---------------------------------------------------------------------------- 부정 표현 (규칙)
+def split_negation(text: str, cfg: dict[str, Any]) -> tuple[str, str]:
+    """(부정 범위를 지운 문장, 부정 범위만 모은 문장). cfg = query_filters.yaml의 negation.
+    단서("not", "without", ...) 뒤 scope_words 단어까지가 범위. 쉼표·마침표·but에서 끊는다. "non-X"는 X 하나만."""
+    low = text.lower().replace("’", "'")
+    negated = [False] * len(low)
+    cue = _re(r"(?<![a-z0-9'])(?:" + _words_regex(cfg["cues"]) + r")(?=\s)")
+    word = _re(r"\s*([a-z0-9][a-z0-9'\-/]*)")
+    for m in cue.finditer(low):
+        pos = m.end()
+        for _ in range(cfg["scope_words"]):
+            w = word.match(low, pos)
+            if w is None or w.group(1) == "but":
+                break
+            negated[w.start(1):w.end(1)] = [True] * (w.end(1) - w.start(1))
+            pos = w.end()
+            if _re(r"\s*[,;.!?]").match(low, pos):
+                break
+    for prefix in cfg.get("prefixes", []):
+        for m in _re(r"(?<![a-z0-9])" + re.escape(prefix) + r"([a-z]+)").finditer(low):
+            negated[m.start(1):m.end(1)] = [True] * (m.end(1) - m.start(1))
+    positive = "".join(" " if n else c for c, n in zip(low, negated))
+    only_negated = "".join(c if n else " " for c, n in zip(low, negated))
+    return positive, " ".join(only_negated.split())
 
 
 # ---------------------------------------------------------------------------- 가격 (규칙)
@@ -72,10 +127,10 @@ def parse_price(text: str, cfg: dict[str, Any]) -> tuple[float | None, float | N
     used = [False] * len(low)
     spans: list[tuple[int, int]] = []
     for pattern, kind in rules:
-        for m in re.finditer(r"(?<![a-z0-9])(?:" + pattern + r")(?![a-z0-9])", low):
+        for m in _re(r"(?<![a-z0-9])(?:" + pattern + r")(?![a-z0-9])").finditer(low):
             if any(used[m.start():m.end()]):
                 continue
-            numbers = [float(g) for g in m.groups() if g and re.fullmatch(_NUMBER, g)]
+            numbers = [float(g) for g in m.groups() if g and _re(_NUMBER).fullmatch(g)]
             if kind == "range":
                 if not any(g for i, g in enumerate(m.groups()) if i in (0, 2, 3, 5)):
                     continue  # 범위는 한쪽에라도 $ / dollars가 있어야 가격 ("size 8 to 10" 제외)
@@ -89,7 +144,7 @@ def parse_price(text: str, cfg: dict[str, Any]) -> tuple[float | None, float | N
             spans.append((m.start(), m.end()))
     merged: list[list[int]] = []
     for s, e in sorted(spans):  # 가격 표현 사이 연결어도 같이 뺀다 ("at least $15 and under $30")
-        if merged and re.fullmatch(r"\s*(?:and|,|&)?\s*", low[merged[-1][1]:s]):
+        if merged and _re(r"\s*(?:and|,|&)?\s*").fullmatch(low[merged[-1][1]:s]):
             merged[-1][1] = e
         else:
             merged.append([s, e])
@@ -103,8 +158,9 @@ def parse_price(text: str, cfg: dict[str, Any]) -> tuple[float | None, float | N
 def parse_rules(text: str, dictionary: dict[str, Any], cfg: dict[str, Any]) -> QueryFilters:
     """사전 단어 매칭. 종류·색은 스타일 사진 검색과 같은 parse_query, 무늬·고객층은 query_filters.yaml 사전."""
     parsed = parse_query(text, dictionary)
-    low = text.lower()
-    patterns = [name for name, p in cfg["patterns"].items() if any(_word_pattern(w).search(low) for w in p["words"])]
+    # "baby blue"의 baby가 고객층으로 잡히지 않게 여러 단어 색 이름은 지우고 무늬·고객층을 찾는다
+    low = _blank(text.lower(), [w for c in dictionary["colors"].values() for w in c["words"] if " " in w])
+    patterns =[name for name, p in cfg["patterns"].items() if any(_word_pattern(w).search(low) for w in p["words"])]
     audience = next((name for name, a in cfg["audience"].items()
                      if any(_word_pattern(w).search(low) for w in a["words"])), None)
     return QueryFilters(kinds=parsed.kinds, colors=parsed.color_names, patterns=patterns, audience=audience,
@@ -246,31 +302,57 @@ class LLMExtractor:
 
 # ---------------------------------------------------------------------------- 합치기 + 카탈로그 값
 def _number_in_text(value: float, text: str) -> bool:
-    return any(abs(float(n) - value) < 1e-9 for n in re.findall(_NUMBER, text))
+    return any(abs(float(n) - value) < 1e-9 for n in _re(_NUMBER).findall(text))
 
 
 class QueryUnderstanding:
     def __init__(self, cfg: dict[str, Any], dictionary: dict[str, Any]) -> None:
         self.cfg = cfg
-        self.dictionary = dictionary
+        self.dictionary = with_synonyms(dictionary, cfg.get("synonyms", {}))
         llm = cfg.get("llm", {})
         self.llm = LLMExtractor(
             llm, kinds=list(dictionary["kinds"]), colors=list(dictionary["colors"]),
             patterns=list(cfg["patterns"]), audiences=list(cfg["audience"]),
         ) if llm.get("enabled") else None
+        # 규칙이 설명한 것으로 보는 단어 (사전 종류·색 단어는 parse_query의 free_text에서 이미 빠짐)
+        self._explained = ([w for p in cfg["patterns"].values() for w in p["words"]]
+                           + [w for a in cfg["audience"].values() for w in a["words"]]
+                           + list(cfg.get("negation", {}).get("cues", []))
+                           + [p.rstrip("-") for p in cfg.get("negation", {}).get("prefixes", [])]
+                           + list(cfg.get("llm_trigger", {}).get("ignore_words", [])))
+
+    def unexplained_words(self, text: str) -> list[str]:
+        """규칙이 설명하지 못한 단어 (사전·무늬·고객층·부정 단서·ignore_words·불용어가 아닌 영어 단어)."""
+        free = _blank(parse_query(text, self.dictionary).free_text, self._explained)
+        return _re(r"[a-z][a-z'\-]+").findall(free)
 
     def parse(self, text: str | None, use_llm: bool = True) -> QueryFilters:
-        """use_llm=False면 LLM이 켜져 있어도 규칙만 (CPU에서 LLM은 쿼리당 수 초라 화면의 일괄 검색 등에서 끔)."""
+        """규칙 우선. 규칙이 설명하지 못한 단어가 남고 use_llm=True일 때만 LLM이 빈 칸을 채운다
+        (CPU에서 LLM은 쿼리당 수 초라 화면의 일괄 검색 등에서는 use_llm=False)."""
         if not text or not text.strip():
             return QueryFilters()
         lo, hi, rest = parse_price(text, self.cfg["price"])
-        raw = self.llm.extract(text) if self.llm is not None and use_llm else None
-        if raw is None:
-            filters = parse_rules(text, self.dictionary, self.cfg)
+        blockers = self.cfg.get("blockers", [])
+        rule_text = _blank(rest.lower(), blockers)
+        blocked_text = " ".join(_blank_pattern(tuple(blockers)).findall(rest.lower())) if blockers else ""
+        if self.cfg.get("negation"):
+            rule_text, negated_text = split_negation(rule_text, self.cfg["negation"])
         else:
-            filters = QueryFilters(kinds=raw["kind"], colors=raw["color"], patterns=raw["pattern"],
-                                   audience=raw["audience"], source="llm",
-                                   description=raw.get("visual_description", ""))
+            negated_text = ""
+        filters = parse_rules(rule_text, self.dictionary, self.cfg)
+        need_llm = self.llm is not None and use_llm and bool(self.unexplained_words(rule_text))
+        raw = self.llm.extract(text) if need_llm else None
+        if raw is not None:
+            # 부정된 값과 blockers 속 값("black tie"의 black)은 LLM이 골라도 쓰지 않는다
+            negated = parse_rules(f"{negated_text} {blocked_text}", self.dictionary, self.cfg)
+            kept = lambda values, banned: [v for v in values if v not in banned]  # noqa: E731
+            filters.kinds = filters.kinds or kept(raw["kind"], negated.kinds)
+            filters.colors = filters.colors or kept(raw["color"], negated.colors)
+            filters.patterns = filters.patterns or kept(raw["pattern"], negated.patterns)
+            if filters.audience is None and raw["audience"] != negated.audience:
+                filters.audience = raw["audience"]
+            filters.source = "rules+llm"
+            filters.description = raw.get("visual_description", "")
             if lo is None and hi is None:  # 규칙이 못 찾은 가격: 숫자가 검색어에 있을 때만
                 lo = raw["price_min"] if raw["price_min"] is not None and _number_in_text(raw["price_min"], text) else None
                 hi = raw["price_max"] if raw["price_max"] is not None and _number_in_text(raw["price_max"], text) else None
