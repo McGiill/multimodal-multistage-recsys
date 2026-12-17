@@ -1,0 +1,84 @@
+{
+  "scope": "Real loopback HTTP GET /api/recommend; production src.serving.main app; no session clicks or external preferences",
+  "warmup": 10,
+  "requests": 100,
+  "top_n": 50,
+  "threads": 4,
+  "concurrency": 1,
+  "at": "2026-03-24T00:00:00+00:00",
+  "runs": {
+    "fp32_base": {
+      "http": {
+        "mean_ms": 53.03886466950644,
+        "p50_ms": 52.27445799391717,
+        "p95_ms": 72.46304199798031,
+        "max_ms": 87.45437499601394
+      },
+      "server_pipeline": {
+        "mean_ms": 47.397272910457104,
+        "p50_ms": 47.17137500119861,
+        "p95_ms": 66.8727246855269,
+        "max_ms": 81.92629099357873
+      }
+    },
+    "fp32_optimized": {
+      "http": {
+        "mean_ms": 42.33269663032843,
+        "p50_ms": 39.65383299509995,
+        "p95_ms": 59.525948244845495,
+        "max_ms": 68.15320800524205
+      },
+      "server_pipeline": {
+        "mean_ms": 36.68973715917673,
+        "p50_ms": 34.16181249485817,
+        "p95_ms": 47.82421699928817,
+        "max_ms": 59.43899997510016
+      }
+    },
+    "int8_experimental": {
+      "http": {
+        "mean_ms": 34.031160000304226,
+        "p50_ms": 31.326541007729247,
+        "p95_ms": 44.91831664199708,
+        "max_ms": 83.80841699545272
+      },
+      "server_pipeline": {
+        "mean_ms": 28.662259628472384,
+        "p50_ms": 25.760208009160124,
+        "p95_ms": 39.08516873634653,
+        "max_ms": 77.99329198314808
+      }
+    }
+  },
+  "variants": [
+    [
+      "fp32_base",
+      "onnx",
+      "0"
+    ],
+    [
+      "fp32_optimized",
+      "onnx",
+      "1"
+    ],
+    [
+      "int8_experimental",
+      "onnx-int8",
+      "1"
+    ]
+  ],
+  "parity": {
+    "fp32_optimized": {
+      "requests": 100,
+      "exact_order_fraction": 1.0,
+      "mean_set_overlap": 1.0,
+      "max_shared_score_difference": 0.0
+    },
+    "int8_experimental": {
+      "requests": 100,
+      "exact_order_fraction": 0.08,
+      "mean_set_overlap": 0.9736,
+      "max_shared_score_difference": 0.05146414041519165
+    }
+  }
+}

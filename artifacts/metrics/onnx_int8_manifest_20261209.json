@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "precision": "mixed-int8-fp32",
+  "final_estimators": 1,
+  "source_sha256": {
+    "config.json": "16f3241babfcba237fb67012fdc4a67e4da3e8bde1c77915c157f588e219e74c",
+    "two_tower.pt": "4d9833f8fe3e83cd1467a59faff9a82ea863a0e7073567a8cb5b752fdf0d3ff1",
+    "ranking_ctcvr.pt": "87e6a71735b6b2bd3d55531911a2b9e21c030d6d9cf2d5a8e6b664507fb845af",
+    "index_ids.json": "95118853ccd625e2db9770446e71ab7d4513c3b2df855f5d1c29afbc23b5a391",
+    "features/metadata.json": "cfb28a15bddaf5c282409b12ea9f554ad782e7d5b7b9a84984f8370126bbcea8",
+    "final_ranker.pkl": "5d47020956d5f7bc024ec24d5cf994feff910b860e4b86ab460e051ace7aac1a"
+  },
+  "session_source_sha256": "b58e9ef603d9dfe462e87b73d5902ca893f61a5f4f402408151653a0af557286",
+  "onnx_sha256": {
+    "final_rank_0.onnx": "7df8aa3fed0017a9c1567f6ecc98c900d9957a8f34427a79f1bba708f55ac3c1",
+    "deepfm.onnx": "1c82d9b2206600d0fb1132a347f5a65d52d315cf21689ef712e1a652f61158fb",
+    "session.onnx": "143f5497e3fa8c7cac3a49f2d77a49cef36b928ea277f92c831a96e87158be39",
+    "user_tower.onnx": "03ba300550209d8f513b57679fd32aaf1874fe25896d92a7b2e66e924b485f5d"
+  },
+  "versions": {
+    "torch": "2.14.1+cpu",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0"
+  },
+  "experimental": true,
+  "quantization": {
+    "per_channel": true,
+    "reduce_range": false,
+    "op_types": [
+      "MatMul",
+      "Gemm",
+      "Gather"
+    ]
+  },
+  "parent_manifest_sha256": "1183f367f860d1924808c8202dd43d2fc277e1f13305d41d152e9b2016f1c909"
+}

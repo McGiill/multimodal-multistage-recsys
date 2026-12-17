@@ -293,6 +293,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.send({'detail': '찾을 수 없는 주소입니다.'}, status=404)
 
     def closet_request(self, path, params):
+        if path.startswith('/api/closet/products/') and self.command == 'GET':
+            pid = path.removeprefix('/api/closet/products/')
+            if not pid or '/' in pid or pid in ('.', '..'):
+                return self.send({'detail': '상품을 찾을 수 없습니다.'}, status=404)
+            return self.send(product(pid))
         if path == '/api/closet/catalog' and self.command == 'GET':
             uid = params.get('user_id', [''])[0]
             profile = self.store.get(uid) if uid else None
@@ -486,7 +491,7 @@ if __name__ == '__main__':
     if any(new not in ACTIVE_PRODUCTS or old in ACTIVE_PRODUCTS for old, new in replacements.items()):
         raise ValueError('Invalid dataset product replacement')
     Handler.store.migrate_products(replacements)
-    httpd = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    httpd = ThreadingHTTPServer((os.environ.get('CLOSET_SHOP_BIND', '127.0.0.1'), args.port), Handler)
     print(f'Local: http://127.0.0.1:{args.port}/shop/#/mypage', flush=True)
     try:
         httpd.serve_forever()

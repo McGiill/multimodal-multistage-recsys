@@ -125,6 +125,7 @@ class SearchResponse(BaseModel):
     results: list[SearchResultItem]
     latency_ms: float
     total_count: int                     # FAISS 후보 풀에서 찾은 전체 결과 수 (≥ len(results))
+    query_source: str | None = None      # 검색어를 실제로 해석한 방식 (llm / rules), 생략 시 None
 
 
 # ---------------------------------------------------------------------------

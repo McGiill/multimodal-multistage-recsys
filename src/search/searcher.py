@@ -46,6 +46,7 @@ class SearchResult:
     total_count: int                      # 재채점한 후보 풀의 크기
     rows: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0, dtype=int))
     items: list[dict[str, Any]] = field(default_factory=list)
+    query_source: str | None = None
 
 
 def _minmax(x: np.ndarray) -> np.ndarray:
@@ -287,21 +288,22 @@ class Searcher:
 
     # ------------------------------------------------------------------ API 진입점
     def parse_filters(self, query_text: str | None, use_llm: bool = False) -> QueryFilters | None:
-        """검색어 속 조건 → 필터. query_filters가 꺼져 있거나 조건이 없으면 None. use_llm=False면 사전 규칙만."""
+        """검색어 해석 결과. 조건이 비어 있어도 실제 해석 방식을 보존한다."""
         if self.query_understanding is None or not query_text:
             return None
-        filters = self.query_understanding.parse(query_text, use_llm=use_llm)
-        return filters if filters else None
+        return self.query_understanding.parse(query_text, use_llm=use_llm)
 
     def search(self, query_text: str | None, image: Image.Image | None, top_k: int = 10,
                l1: Iterable[str] | None = None, use_llm: bool = False) -> SearchResult:
         """use_llm: 검색어 조건을 LLM으로 뽑을지 (CPU에서 쿼리당 수 초, 쇼핑몰 검색창에서만 켬)."""
         filters = self.parse_filters(query_text, use_llm)
-        if filters is not None and filters.text:
+        if filters and filters.text:
             query_text = filters.text  # 가격 표현("under $50")은 빼고 인코딩
         q_text = self.encoder.encode_texts([query_text])[0] if query_text else None
         q_image = self.encoder.encode_images([image])[0] if image is not None else None
-        return self.search_encoded(q_text, q_image, top_k, query_text, l1, filters=filters)
+        result = self.search_encoded(q_text, q_image, top_k, query_text, l1, filters=filters)
+        result.query_source = filters.source if filters is not None else None
+        return result
 
     def search_encoded(
         self, q_text: np.ndarray | None, q_image: np.ndarray | None, top_k: int, query_text: str | None = None,

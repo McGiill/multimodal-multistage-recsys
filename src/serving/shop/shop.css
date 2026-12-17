@@ -77,6 +77,18 @@ img { display: block; max-width: 100%; }
 }
 .searchbar:focus-within { border-color: var(--accent); background: var(--surface); }
 .searchbar input[type="search"] { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; padding: 6px 0; }
+.llm-toggle {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  min-height: 32px; padding: 0 7px; border-radius: 999px; cursor: pointer;
+  color: var(--muted); font-size: 12px; font-weight: 600;
+}
+.llm-toggle:hover { background: var(--surface); }
+.llm-toggle:has(input:focus-visible) { outline: 2px solid var(--accent); }
+.llm-track { display: flex; align-items: center; width: 25px; height: 15px; padding: 2px; border-radius: 99px; background: var(--muted); }
+.llm-track::after { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--surface); }
+.llm-toggle input:checked + .llm-track { background: var(--accent); justify-content: flex-end; }
+.llm-toggle:has(input:checked) { color: var(--accent); }
+.llm-toggle input:checked ~ span .llm-off, .llm-toggle input:not(:checked) ~ span .llm-on { display: none; }
 .icon-btn {
   display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none;
   border: 0; border-radius: 50%; background: transparent; cursor: pointer;

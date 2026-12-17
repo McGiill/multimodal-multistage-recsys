@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from src.common.config import env
-from src.serving.routers import events, recommend, search
+from src.serving.routers import closet, events, recommend, search
 
 
 @asynccontextmanager
@@ -39,6 +39,7 @@ app = FastAPI(title="Multimodal Search & Multi-Stage Recommender", lifespan=life
 app.include_router(search.router, prefix="/api", tags=["search"])
 app.include_router(recommend.router, prefix="/api", tags=["recommend"])
 app.include_router(events.router, prefix="/api", tags=["events"])
+app.include_router(closet.router, tags=["closet"])
 # 통합 서비스(쇼핑몰) 화면: http://localhost:8000/shop/ — 취향조사 → 클릭 반영 추천 → 검색 (src/serving/shop/)
 app.mount("/shop", StaticFiles(directory=Path(__file__).parent / "shop", html=True), name="shop")
 

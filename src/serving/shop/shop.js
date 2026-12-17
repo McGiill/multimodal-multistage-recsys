@@ -68,7 +68,7 @@ function freshState(member) {
   const isNew = member === "new";
   return {
     member,
-    userId: isNew ? `NEW-${randomHex(6)}` : member, // 데이터에 없는 ID = 이력 없는 신규 회원
+    userId: isNew ? closetVisitorId() : member, // 방문을 새로 시작해도 같은 회원의 옷장을 사용한다.
     sessionId: `web-${randomHex(12)}`,
     isNew,
     onboarded: !isNew,
@@ -81,6 +81,7 @@ function freshState(member) {
 function loadState() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORE_KEY));
+    if (saved?.isNew) closetVisitorId(saved.userId);
     return saved && Array.isArray(saved.recent) && Array.isArray(saved.hidden) ? saved : null;
   } catch {
     return null;
@@ -449,24 +450,31 @@ async function renderSurvey() {
 // ------------------------------------------------------------------ 검색 (문장)
 async function renderSearch(query) {
   document.getElementById("q").value = query;
+  const useLLM = document.getElementById("search-llm").checked;
   const page = newPage(`
     <div data-slot="notice"></div>
-    ${block(`‘${query}’ 검색 결과`, "results")}
+    ${block(`‘${query}’ 검색 결과`, "results", { caption: useLLM ? "LLM 해석을 요청했어요. 검색 중…" : "규칙으로 검색 중…" })}
     ${block("이런 상품은 어때요", "rec")}`);
   if (/[가-힣]/.test(query)) {
     slot(page, "notice").innerHTML = `<p class="notice warn">검색은 영어 기준으로 만들어서 한국어 검색어는 결과가 정확하지 않을 수 있어요.</p>`;
   }
   let shown = new Set();
   try {
-    const res = await post("/api/search", { query_text: query, top_k: CONFIG.searchTopK, audience: searchAudience(), use_llm: true });
+    const res = await post("/api/search", { query_text: query, top_k: CONFIG.searchTopK, audience: searchAudience(), use_llm: useLLM });
+    if (!page.isConnected) return;
     shown = new Set(res.results.map(r => r.product_id));
     slot(page, "results").innerHTML = res.results.length
       ? res.results.map(r => card(r, { source: "search" })).join("")
       : `<p class="caption">검색 결과가 없어요. 다른 표현이나 고객층(${esc(AUDIENCE[searchAudience()])})을 바꿔 보세요.</p>`;
-    slot(page, "results-caption").textContent =
-      `${SEARCH_TYPE[res.search_type] || res.search_type} · ${AUDIENCE[searchAudience()]} · ${Math.round(res.latency_ms)}ms`;
+    const interpretation = { llm: "LLM 해석", rules: useLLM ? "규칙 해석 (LLM 대체)" : "규칙 해석" };
+    slot(page, "results-caption").textContent = [
+      SEARCH_TYPE[res.search_type] || res.search_type, AUDIENCE[searchAudience()],
+      interpretation[res.query_source] || "조건 해석 미사용", `${Math.round(res.latency_ms)}ms`,
+    ].join(" · ");
     trackImpressions(slot(page, "results"), { source: "search", context: query });
   } catch (err) {
+    if (!page.isConnected) return;
+    slot(page, "results-caption").textContent = "";
     showError(slot(page, "results"), err);
   }
   await fillRecommendations(page, shown);
@@ -523,21 +531,37 @@ async function renderPhoto() {
 }
 
 // ------------------------------------------------------------------ 상품 상세
-async function renderProduct(pid) {
+async function renderProduct(pid, fromCloset = false) {
+  const uid = state.userId;
   const page = newPage(`
+    ${fromCloset ? closetReturnLink() : ""}
     <div class="detail">
-      <div class="card-media"><img src="${imageUrl(pid)}" alt=""></div>
+      <div class="card-media"><img src="${fromCloset ? `/media/product/${encodeURIComponent(pid)}` : imageUrl(pid)}" alt=""></div>
       <div data-slot="info"><div class="skeleton"><div class="bar"></div><div class="bar"></div></div></div>
     </div>
-    ${block("비슷한 상품", "similar", { caption: "사진이 비슷한 다른 디자인" })}
-    ${block("회원님을 위한 추천", "rec")}`);
-  const info = await productInfo(pid);
+    ${fromCloset ? "" : block("비슷한 상품", "similar", { caption: "사진이 비슷한 다른 디자인" }) + block("회원님을 위한 추천", "rec")}`);
+  const closetInfo = api(closetUrl(`products/${encodeURIComponent(pid)}`, {}, uid)).catch(error => {
+    if (fromCloset) closetError(page, error);
+    return null;
+  });
+  const info = await (fromCloset ? closetInfo : productInfo(pid));
+  if (!page.isConnected || state.userId !== uid) return;
+  if (fromCloset && !info) return;
   slot(page, "info").innerHTML = info
     ? `<p class="caption">${esc(info.category)}</p><h1>${esc(info.name)}</h1>
-       <p class="price">${price(info.price)}</p>
-       <div class="chips"><span class="chip">색상 ${esc(info.color)}</span></div>
-       <p class="caption" style="margin-top:18px">이 상품을 본 기록이 추천에 바로 반영돼요.</p>`
+       ${info.price == null ? "" : `<p class="price">${price(info.price)}</p>`}
+       ${info.color ? `<div class="chips"><span class="chip">색상 ${esc(info.color)}</span></div>` : ""}
+       <p class="caption" style="margin-top:18px">${fromCloset ? "코디에서 찾은 유사 상품이에요." : "이 상품을 본 기록이 추천에 바로 반영돼요."}</p>
+       <div data-slot="closet-actions"></div>`
     : `<p class="error">상품 정보를 찾을 수 없어요.</p>`;
+
+  if (info) closetInfo.then(item => {
+    if (!item || !page.isConnected || state.userId !== uid) return;
+    slot(page, "closet-actions").innerHTML = `<div class="closet-actions">
+      <button class="primary" type="button" data-closet-add="${esc(pid)}">내 옷장에 추가</button>
+      <a class="text-btn mypage-link" href="#/mypage">내 옷장 보기</a></div>`;
+  });
+  if (fromCloset) return;
 
   const shown = new Set([pid]);
   try {
@@ -555,18 +579,38 @@ async function renderProduct(pid) {
 
 // ------------------------------------------------------------------ 라우터
 const ROUTES = [
+  [/^#\/mypage$/, () => renderCloset()],
+  [/^#\/discover$/, () => renderDiscovery()],
+  [/^#\/outfit-survey$/, () => renderMoodboard()],
+  [/^#\/closet\/outfits\/([^?]+)(?:\?(.*))?$/, m => renderClosetOutfits(decodeURIComponent(m[1]), new URLSearchParams(m[2]).get("mode") || "curated")],
+  [/^#\/closet\/outfit\/([^?]+)\?(.*)$/, m => renderClosetDetail(decodeURIComponent(m[1]), new URLSearchParams(m[2]))],
+  [/^#\/closet\/product\/(.+)$/, m => renderProduct(decodeURIComponent(m[1]), true)],
   [/^#\/onboarding$/, () => renderSurvey()],
   [/^#\/search\?(.*)$/, m => renderSearch(new URLSearchParams(m[1]).get("q") || "")],
   [/^#\/photo$/, () => renderPhoto()],
   [/^#\/product\/(.+)$/, m => renderProduct(decodeURIComponent(m[1]))],
 ];
 
+function shopSection(hash) {
+  if (hash.startsWith("#/closet/")) {
+    return new URLSearchParams(hash.split("?")[1]).get("from") === "discover" ? "#/discover" : "#/mypage";
+  }
+  return ["#/mypage", "#/discover", "#/outfit-survey"].includes(hash) ? hash : "#/";
+}
+
 function route() {
   const hash = location.hash || "#/";
-  if (state.isNew && !state.onboarded && hash !== "#/onboarding") {
+  if (state.isNew && !state.onboarded && hash === "#/") {
     location.replace("#/onboarding");
     return;
   }
+  const section = shopSection(hash);
+  for (const link of document.querySelectorAll(".shop-nav a")) {
+    if (link.getAttribute("href") === section) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  // 옷장의 의류 범위는 공용까지 지원하며 옷장 프로필에 따로 저장된다.
+  document.getElementById("audience").hidden = section !== "#/";
   for (const [pattern, render] of ROUTES) {
     const m = hash.match(pattern);
     if (m) return render(m);
@@ -666,6 +710,14 @@ document.getElementById("search-form").addEventListener("submit", e => {
   if (q) navigate(`#/search?${new URLSearchParams({ q })}`);
 });
 
+const llmToggle = document.getElementById("search-llm");
+const llmPreference = "fashion-shop.search.useLLM";
+try { llmToggle.checked = localStorage.getItem(llmPreference) !== "false"; } catch {}
+llmToggle.addEventListener("change", () => {
+  try { localStorage.setItem(llmPreference, String(llmToggle.checked)); } catch {}
+  if (location.hash.startsWith("#/search?")) route();
+});
+
 document.getElementById("photo-input").addEventListener("change", async e => {
   const file = e.target.files[0];
   e.target.value = "";
@@ -686,9 +738,10 @@ document.getElementById("audience").addEventListener("change", e => {
 
 document.getElementById("member").addEventListener("change", e => {
   state = freshState(e.target.value);
+  closetReturnHash = "#/mypage";
   saveState();
   syncControls();
-  navigate(state.isNew ? "#/onboarding" : "#/");
+  navigate(shopSection(location.hash));
 });
 
 document.getElementById("new-visit").addEventListener("click", () => {
@@ -698,7 +751,7 @@ document.getElementById("new-visit").addEventListener("click", () => {
   saveState();
   syncControls();
   toast("새 방문을 시작했어요. 이번 방문의 클릭이 비워졌어요.");
-  navigate(state.isNew ? "#/onboarding" : "#/");
+  navigate(shopSection(location.hash));
 });
 
 window.addEventListener("hashchange", route);

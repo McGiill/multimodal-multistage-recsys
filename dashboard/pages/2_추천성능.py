@@ -48,8 +48,13 @@ if isinstance(version, str) and "/" not in version and "\\" not in version:
         else:
             st.subheader("같은 모델 버전의 후보·랭킹 평가")
             a, b = st.columns(2)
-            recall, auc = metrics.get("retrieval", {}).get("recall_at_300"), metrics.get("ranking", {}).get("auc")
-            a.metric("Recall@300 · 목표 0.30", f"{recall:.4f}" if recall is not None else "미측정")
+            user_recall = data.get("stage1_recall@300")                      # 고객 단위 (HitRate·NDCG와 같은 기준)
+            view_recall = metrics.get("retrieval", {}).get("recall_at_300")  # 조회 단위 (예전 결과 파일용)
+            auc = metrics.get("ranking", {}).get("auc")
+            if user_recall is not None:
+                a.metric("Recall@300 (고객 단위) · 목표 0.30", f"{user_recall:.4f}")
+            else:
+                a.metric("Recall@300 (조회 단위) · 목표 0.30", f"{view_recall:.4f}" if view_recall is not None else "미측정")
             b.metric("Ranking AUC · 목표 0.70", f"{auc:.4f}" if auc is not None else "미측정")
             st.caption(metrics.get("label_definition", "학습 정답 정의 미기록"))
 with st.expander("평가 재현 조건"):

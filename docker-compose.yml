@@ -13,14 +13,15 @@ services:
       retries: 5
 
   api:
-    build: { context: ., dockerfile: docker/api.Dockerfile }
+    build: &shop-build { context: ., dockerfile: docker/api.Dockerfile }
     container_name: api-server
     environment:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       HF_HOME: /app/artifacts/models   # CLIP·검출 모델 가중치를 artifacts/models에 받고 재사용
       OMP_NUM_THREADS: "4"
-      CLOSET_PREFERENCE_URL: ${CLOSET_PREFERENCE_URL:-http://host.docker.internal:8767/api/closet/preference-seed}
+      CLOSET_SERVICE_URL: ${CLOSET_SERVICE_URL:-http://closet:8767}
+      CLOSET_PREFERENCE_URL: ${CLOSET_PREFERENCE_URL:-${CLOSET_SERVICE_URL:-http://closet:8767}/api/closet/preference-seed}
       OPENBLAS_NUM_THREADS: "1"
       EVENT_LOG_PATH: /app/artifacts/runtime/events.sqlite3
       MODEL_VERSION: ${MODEL_VERSION:-latest}
@@ -30,6 +31,7 @@ services:
       - ./data:/app/data:ro
     depends_on:
       redis: { condition: service_healthy }
+      closet: { condition: service_started, required: false }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       interval: 10s
@@ -38,6 +40,23 @@ services:
       start_period: 180s               # 시작할 때 CLIP 모델과 인덱스를 불러온다
     cpus: 4                            # 명세 최소 사양 (CPU 4코어) 기준으로 응답시간을 맞춘다
     mem_limit: 16g
+
+  closet:
+    build: *shop-build
+    command: ["python", "-m", "src.closet.run", "--team-url", "http://api:8000"]
+    environment:
+      CLOSET_SHOP_BIND: 0.0.0.0
+    init: true
+    stop_signal: SIGINT
+    volumes:
+      - ./data:/app/data:ro
+      - ./.local/closet:/app/.local/closet
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8767/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   dashboard:
     build: { context: ., dockerfile: docker/dashboard.Dockerfile }

@@ -167,6 +167,7 @@ async def search(request: Request, searcher: Annotated[Searcher, Depends(get_sea
     result = await run_in_threadpool(searcher.search, query_text, image, top_k, l1, use_llm)
     return SearchResponse(
         search_type=result.search_type,
+        query_source=result.query_source,
         results=[SearchResultItem(**item) for item in result.items],
         latency_ms=round((time.perf_counter() - t0) * 1000, 2),
         total_count=result.total_count,

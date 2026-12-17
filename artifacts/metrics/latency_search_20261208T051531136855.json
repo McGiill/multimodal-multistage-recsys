@@ -1,0 +1,31 @@
+{
+  "target": "search",
+  "measured_at": "2026-12-08T05:15:01",
+  "platform": "Linux-6.12.76-linuxkit-aarch64-with-glibc2.41",
+  "cpu": "",
+  "cpu_count": 10,
+  "cpu_limit": 4.0,
+  "torch_threads": 4,
+  "device": "cpu",
+  "model_name": "patrickjohncyh/fashion-clip",
+  "index": "hnsw",
+  "n_products": 50000,
+  "text": {
+    "p50_ms": 21.59,
+    "p95_ms": 24.85,
+    "mean_ms": 21.83,
+    "max_ms": 27.36
+  },
+  "image": {
+    "p50_ms": 95.88,
+    "p95_ms": 119.86,
+    "mean_ms": 98.26,
+    "max_ms": 141.93
+  },
+  "hybrid": {
+    "p50_ms": 113.47,
+    "p95_ms": 140.57,
+    "mean_ms": 116.09,
+    "max_ms": 163.43
+  }
+}
