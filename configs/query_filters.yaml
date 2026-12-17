@@ -5,7 +5,77 @@
 
 dictionary: style_search
 
-llm:                      # 종류·색·무늬·고객층 추출. 꺼져 있거나 실패(로딩 실패·형식 깨짐·시간 초과)하면 규칙으로 대체
+synonyms:                 # 사전(style_search.yaml) 밖 단어 → 이름. 사전 단어와 함께 규칙이 매칭한다 (긴 표현 우선)
+  kinds:
+    shoes: [trainers, trainer, sneaker, boot, sandal, heel, plimsolls, loafers, loafer, flats, ballet flats, ballerinas,
+            pumps, stilettos, mules, clogs, flip-flops, flip flops, slides, slippers, wellies, wellingtons, espadrilles,
+            oxfords, brogues, moccasins, footwear, dress shoes, sock boots]
+    knit: [jumper, jumpers, pullover, pullovers, sweaters, turtleneck, turtlenecks, polo neck, knitwear]
+    tee: [t-shirts, tees, tank top, tank, vest top, camisole, cami, polo, polo shirt, crop top, bodysuit, sweatshirts]
+    shirt: [shirts, blouses, button-down, button-up, button down, button up, tunic]
+    hoodie: [hoodies, hooded sweatshirt]
+    cardigan: [cardigans]
+    vest: [gilet, waistcoat, vests, sweater vest]
+    jacket: [jackets, blazers, puffer, bomber, windbreaker, anorak, shacket, shirt jacket, suit jacket]
+    coat: [coats, raincoat, trench, trench coat, parka, overcoat, peacoat, duffle coat]
+    pants: [pant, trouser, joggers, sweatpants, track pants, chinos, culottes, cargos]
+    skirt: [skirts, miniskirt]
+    dress: [dresses, frock, gown, sundress, shirt dress, shirtdress, t-shirt dress, tee dress, sweater dress,
+            jumper dress, hoodie dress, sweatshirt dress, blazer dress, coat dress, slip dress, wrap dress]
+    jumpsuit: [jumpsuits, playsuit, romper, dungarees, boiler suit]
+    bag: [bags, handbag, purse, tote, clutch, crossbody, cross-body, fanny pack, bum bag, bumbag, wallet, rucksack,
+          satchel]
+    hat: [hats, caps, beanies, beret, fedora, snapback]
+    glasses: [eyeglasses, shades, spectacles]
+    scarf: [scarves, shawl, snood]
+    belt: [belts]
+    tie: [tie, ties, necktie, bow tie]
+    gloves: [gloves, glove, mittens, mitts]
+    watch: [watch, watches, wristwatch]
+    hair: [hair clip, hairclip, hair clips, headband, hairband, hair band, scrunchie, alice band, barrette,
+           hair accessories]
+    socks: [sock]
+    tights: [tights, pantyhose, stockings, leggings, legging, nylons]
+  colors:
+    red: [crimson, maroon, scarlet, wine, cherry, ruby]
+    pink: [fuchsia, magenta, blush, rose pink]
+    purple: [lilac, violet, plum, mauve]
+    green: [emerald, lime, sage]
+    khaki: [army green]
+    navy: [navy blue, dark blue, midnight blue]
+    sky: [light blue, baby blue, pale blue, powder blue]
+    blue: [cobalt, indigo]
+    mint: [teal, aqua]
+    beige: [nude, tan, taupe, sand, oatmeal, ecru]
+    brown: [chocolate, cognac, mocha]
+    orange: [rust]
+    yellow: [lemon]
+    gold: [golden]
+
+# 필터로 바꾸지 않는 표현: 카탈로그 종류가 없는 상품(속옷·수영복·잠옷·장신구)과 옷차림 규칙("black tie").
+# 규칙 매칭 전에 지워서 "bikini top"이 상의, "black tie"가 검정·넥타이로 잡히지 않게 한다 (CLIP 문장에는 남음)
+blockers: [bikini, bikini top, swimsuit, swimwear, swim shorts, swimming shorts, board shorts, bra, bra top, bralette,
+           lingerie, underwear, boxers, briefs, pajama, pajamas, pajama pants, pyjama, pyjamas, pyjama bottoms,
+           nightgown, nightdress, robe, earrings, earring, necklace, bracelet, bag charm, costume, black tie,
+           white tie, tie-dye, tie dye, baby shower]
+
+negation:                 # 부정 표현: 단서 뒤 scope_words 단어(쉼표·마침표·but에서 끊김)의 값은 필터로 쓰지 않는다
+  cues: [not, "no", without, except, excluding, avoid, never, other than, anything but, but not, isn't, aren't,
+         don't, doesn't]
+  scope_words: 3
+  prefixes: [non-]        # "non-striped": 붙은 단어 하나만
+
+llm_trigger:              # 규칙 우선: 규칙이 설명하지 못한 단어가 남을 때만 LLM을 부른다 (규칙이 찾은 칸은 그대로 둠)
+  # 남아도 LLM을 부를 필요 없는 말: 색 수식어·소재·핏·길이·일반 수식어 (필터 칸이 없음)
+  ignore_words: [light, dark, pale, bright, deep, hot, soft, colored, coloured, leather, faux, linen, wool, woolen,
+                 cotton, silk, satin, velvet, suede, cashmere, oversized, slim, skinny, wide, wide-leg, straight,
+                 relaxed, regular, fitted, loose, cropped, long, short, mini, midi, maxi, high-waisted, bootcut, flared,
+                 ankle, knee, knee-high, thigh-high, high, low,
+                 new, cheap, affordable, cute, nice, basic, classic, size, sizes, pack, set, pair, pairs, logo, really,
+                 very, too, something, anything, any, some, but, colorful, colourful, dollars, dollar, bucks, usd,
+                 around, about]
+
+llm:                      # 규칙이 비워 둔 종류·색·무늬·고객층 칸 채우기 (llm_trigger). 꺼져 있거나 실패(로딩 실패·형식 깨짐·시간 초과)하면 규칙 결과 그대로
   enabled: true           # API는 요청에 use_llm=true가 있을 때만 LLM을 쓴다 (search.yaml query_filters.default_use_llm)
   # Qwen3-0.6B를 4B 라벨로 LoRA 학습한 병합 모델 (레포 기준 폴더, git 제외). 폴더가 없으면 HF 모델 이름으로 받는다
   # (Qwen/Qwen3-0.6B 기본 모델은 few_shot: true, describe.enabled: false로)
@@ -45,18 +115,18 @@ price:                    # 가격 규칙 (달러). 0.6B는 이하/이상 방향
 
 patterns:                 # 무늬 이름 → 카탈로그 pattern 값 (H&M graphical_appearance_name)
   solid: {words: [solid, plain], values: [Solid]}
-  stripe: {words: [striped, stripe, stripes, stripy], values: [Stripe]}
-  check: {words: [checked, check, checkered, plaid, gingham, tartan], values: [Check]}
-  dot: {words: [polka dot, polka dots, dotted, dots], values: [Dot]}
-  floral: {words: [floral, flower, flowers, flowery], values: [All over pattern]}  # 카탈로그에 꽃무늬 값이 따로 없음 (전체 무늬에 포함)
-  denim: {words: [denim], values: [Denim, Chambray]}
+  stripe: {words: [striped, stripe, stripes, stripy, pinstripe, pinstriped, pinstripes, breton], values: [Stripe]}
+  check: {words: [checked, check, checkered, checks, plaid, gingham, tartan, houndstooth], values: [Check]}
+  dot: {words: [polka dot, polka dots, polka-dot, dotted, dots, spotted], values: [Dot]}
+  floral: {words: [floral, flower, flowers, flowery, flowered], values: [All over pattern]}  # 카탈로그에 꽃무늬 값이 따로 없음 (전체 무늬에 포함)
+  denim: {words: [denim, jean, chambray], values: [Denim, Chambray]}  # jean: "jean jacket" (jeans는 종류)
   lace: {words: [lace, lacy], values: [Lace]}
-  print: {words: [printed, print, graphic], values: [Front print, Placement print, All over pattern]}
-  melange: {words: [melange, heathered, marl], values: [Melange]}
-  metallic: {words: [metallic, glitter, glittery, sequin, sequins, shiny], values: [Glittering/Metallic, Metallic, Sequin]}
+  print: {words: [printed, print, graphic, leopard, zebra, animal print, camo, camouflage], values: [Front print, Placement print, All over pattern]}
+  melange: {words: [melange, heathered, heather, marl], values: [Melange]}
+  metallic: {words: [metallic, glitter, glittery, sequin, sequins, sequined, shiny, sparkly, lurex], values: [Glittering/Metallic, Metallic, Sequin]}
   embroidery: {words: [embroidered, embroidery], values: [Embroidery]}
 
 audience:                 # 고객층 → 카탈로그 category_l1 (configs/style_search.yaml audience.groups와 같은 묶음)
-  women: {words: [women, woman, womens, ladies, lady, female], category_l1: [Ladieswear, Divided, Sport]}
-  men: {words: [men, man, mens, male, guys], category_l1: [Menswear, Sport]}
-  kids: {words: [kids, kid, children, child, baby, toddler, boys, girls], category_l1: [Baby/Children]}
+  women: {words: [women, woman, womens, ladies, lady, female, wife, girlfriend, mother, her], category_l1: [Ladieswear, Divided, Sport]}
+  men: {words: [men, man, mens, male, guys, gents, gentlemen, husband, father, him], category_l1: [Menswear, Sport]}
+  kids: {words: [kids, kid, children, child, baby, toddler, boys, girls, boy, girl, son, daughter, infant, newborn], category_l1: [Baby/Children]}
